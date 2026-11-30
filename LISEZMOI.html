@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bulletins anonymes — notice</title>
+<style>
+body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1f2328; background: #fff; }
+main { max-width: 820px; margin: 0 auto; padding: 2rem 1.2rem 4rem; }
+h1 { font-size: 1.8rem; margin-bottom: .2rem; } h2 { font-size: 1.3rem; margin-top: 2.2rem; border-bottom: 1px solid #d0d7de; padding-bottom: .2rem; }
+.chapeau { color: #57606a; font-size: 1.05rem; }
+.encadre { background: #f6f8fa; border-left: 4px solid #1a5fb4; padding: .6rem 1rem; border-radius: 4px; }
+.attention { background: #fff4e5; border-left: 4px solid #f0a030; padding: .6rem 1rem; border-radius: 4px; }
+code { background: #f6f8fa; padding: 0 .3rem; border-radius: 3px; }
+li { margin: .25rem 0; }
+</style>
+</head>
+<body><main>
+<h1>Bulletins anonymes</h1>
+<p class="chapeau">Analyser des bulletins scolaires Pronote sans les noms des élèves ni des professeurs, pour repérer d'éventuels biais (notamment entre filles et garçons) et aider les équipes pédagogiques à faire évoluer leurs pratiques.</p>
+
+<div class="encadre"><strong>En bref :</strong> on ouvre <code>bulletins.html</code> d'un double-clic, on y glisse les PDF, on vérifie les codes, on lit les analyses, on télécharge un rapport et des tableaux sans aucun nom. Rien à installer, rien n'est envoyé sur Internet, aucune intelligence artificielle.</div>
+
+<h2>Installation</h2>
+<p>Aucune. Copiez le fichier <code>bulletins.html</code> (environ 1,7 Mo) sur l'ordinateur, une clé USB ou un dossier partagé, puis ouvrez-le avec un navigateur récent (Firefox, Chrome, Edge, Safari). Il fonctionne sans connexion Internet.</p>
+
+<h2>Mode d'emploi</h2>
+<ol>
+  <li><strong>Exporter les bulletins depuis Pronote</strong> au format PDF : un fichier par élève, ou un fichier par classe. Les bulletins de notes et les bulletins ou bilans de compétences, du collège comme du lycée, sont lus. Les bulletins scannés (images) ne sont pas lisibles.</li>
+  <li><strong>Déposer les PDF</strong> dans la page (glisser-déposer ou bouton). Pour qu'une comparaison filles / garçons ait un sens, il faut au moins une classe entière, et de préférence plusieurs classes.</li>
+  <li><strong>Vérifier les codes et le genre.</strong> Chaque élève reçoit un code (E1, E2…), chaque professeur aussi (P1, P2…), dans un ordre tiré au hasard. Le genre de l'élève est <em>proposé</em> d'après le prénom (statistiques publiques de l'INSEE) et les accords des appréciations ; corrigez-le si besoin. Le genre du professeur vient de « M. » ou « Mme ».</li>
+  <li><strong>Contrôler les textes.</strong> Les noms et prénoms sont remplacés dans toutes les appréciations, y compris avec ou sans accent. L'appli signale ensuite les mots qui ressemblent encore à des noms : prénom mal orthographié, frère ou sœur, lieu. Pour chacun, décidez de le garder ou de le remplacer. Un contrôle automatique bloque l'export si un nom connu reste dans les données.</li>
+  <li><strong>Lire les analyses</strong> et filtrer par année, période ou classe :
+    <ul>
+      <li>notes des filles et des garçons, matière par matière et professeur par professeur, en moyenne brute ou en écart à la moyenne de la classe ;</li>
+      <li>niveaux de compétences (1 à 4) ;</li>
+      <li>vocabulaire des appréciations (effort, capacités, comportement, participation, éloge, critique ; tutoiement ; prénom cité), en tout et à note égale ;</li>
+      <li>mentions, orientation, élèves à suivre.</li>
+    </ul></li>
+  <li><strong>Exporter</strong> : un fichier .zip contient
+    <ul>
+      <li><code>rapport.html</code> (à ouvrir dans le navigateur, imprimable) ;</li>
+      <li><code>notes.csv</code>, <code>eleves.csv</code> et <code>competences.csv</code> (qui s'ouvrent directement dans Excel ou LibreOffice) ;</li>
+      <li><code>bulletins-pseudonymises.html</code> (chaque bulletin, sans nom, présenté comme un bulletin), <code>dictionnaire.html</code> (sens de chaque colonne) et <code>donnees.json</code>.</li>
+    </ul></li>
+</ol>
+<p>Pour traiter plus tard d'autres bulletins des mêmes élèves avec les mêmes codes, téléchargez la <strong>table de correspondance</strong> (fichier .json confidentiel), puis rechargez-la à l'étape 1.</p>
+
+<h2>Comment ça marche (sans IA)</h2>
+<ul>
+  <li>La lecture des PDF utilise pdf.js (bibliothèque libre de Mozilla), incluse dans la page.</li>
+  <li>Les colonnes du bulletin (matière, professeur, moyennes, appréciation…) sont repérées par leur <strong>position dans la page</strong>, d'après les en-têtes de Pronote.</li>
+  <li>Les niveaux de compétences sont lus d'après la <strong>couleur</strong> des carrés et la légende du bulletin.</li>
+  <li>Les noms sont remplacés par des règles fixes.</li>
+  <li>Les analyses sont des calculs statistiques classiques :
+    <ul>
+      <li>moyennes et médianes ;</li>
+      <li>test de Welch, vérifié contre la bibliothèque scientifique de référence ;</li>
+      <li>taille d'effet d de Cohen ;</li>
+      <li>comptage de listes de mots fixées à l'avance.</li>
+    </ul></li>
+  <li>Le même fichier donne toujours le même résultat, et chaque règle peut être lue et vérifiée dans le code source.</li>
+</ul>
+
+<h2>Cadre RGPD</h2>
+<ul>
+  <li><strong>Traitement local.</strong> La page interdit techniquement toute connexion réseau (règle de sécurité « Content-Security-Policy ») : les bulletins ne quittent jamais l'ordinateur. Rien n'est conservé à la fermeture de l'onglet.</li>
+  <li><strong>Minimisation.</strong> Ne sont pas repris :
+    <ul>
+      <li>la date de naissance, l'INE, le régime (demi-pension) ;</li>
+      <li>l'adresse et les coordonnées de l'établissement, les signatures ;</li>
+      <li>les éléments de programme.</li>
+    </ul>
+    Les données exportées contiennent seulement des codes, la classe, la période, les notes, les niveaux, les appréciations nettoyées, la vie scolaire et les avis.</li>
+  <li><strong>Pseudonymisation, pas anonymisation.</strong> Tant que la table de correspondance existe, et même sans elle par recoupement (petite classe, appréciation très particulière, option rare), un élève peut parfois être reconnu. Les fichiers exportés restent donc des <em>données personnelles</em> : diffusion limitée aux personnes qui en ont besoin, pour la finalité annoncée, avec une durée de conservation définie.</li>
+  <li><strong>Finalité.</strong> L'outil sert à l'amélioration collective des pratiques (équité de la notation et des appréciations). Il ne doit pas servir à évaluer individuellement un professeur ou un élève.</li>
+  <li><strong>Avant usage en établissement :</strong>
+    <ul>
+      <li>informer le chef d'établissement et le délégué à la protection des données (DPO) de l'académie ;</li>
+      <li>inscrire le traitement au registre si le DPO le demande ;</li>
+      <li>informer les équipes.</li>
+    </ul></li>
+</ul>
+<div class="attention"><strong>Analyse par une IA en ligne :</strong> si vous souhaitez confier les fichiers exportés à une IA, faites-le seulement avec un service validé par votre institution. Envoyez uniquement les fichiers exportés après le contrôle de l'étape 3, <strong>jamais</strong> la table de correspondance ni les bulletins d'origine. Cette étape ne fait pas partie de l'appli et relève de votre responsabilité.</div>
+
+<h2>Bien lire les résultats</h2>
+<ul>
+  <li>Un écart entre filles et garçons <strong>n'est pas en soi une preuve de discrimination</strong> : il peut refléter des différences réelles de niveau, d'options ou d'effectifs. Les comparaisons « en écart à la moyenne de la classe » et « à note égale » aident à séparer ces effets.</li>
+  <li>Avec moins de 5 filles ou 5 garçons dans un groupe, les résultats sont grisés : ils ne permettent aucune conclusion.</li>
+  <li>Si plusieurs périodes sont mélangées, un même élève compte plusieurs fois : filtrez sur une période pour des comparaisons propres.</li>
+  <li>p (test de Welch) est la probabilité d'observer un écart au moins aussi grand par simple hasard ; avec beaucoup de comparaisons, quelques p &lt; 0,05 apparaissent par hasard. La taille d'effet d (0,2 petit, 0,5 moyen, 0,8 grand) dit si l'écart compte en pratique.</li>
+  <li>La moyenne « calculée » est une moyenne simple des matières, sans les coefficients.</li>
+</ul>
+
+<h2>Limites connues</h2>
+<ul>
+  <li>L'appli est réglée sur les mises en page Pronote rencontrées : bulletins de notes au trimestre ou au semestre, bilans périodiques du collège, bulletins de compétences. Une mise en page très différente peut être mal lue ; les alertes de l'étape 1 et le tableau « Détail des bulletins lus » permettent de le voir.</li>
+  <li>Le contrôle des noms repose sur les noms présents dans les bulletins chargés : le nom d'un autre élève qui n'est pas dans le lot n'est repéré que s'il est écrit avec une majuscule (étape 3).</li>
+</ul>
+
+<h2>Pour la maintenance</h2>
+<p>Le code est dans <code>src/</code> :</p>
+<ul>
+  <li><code>moteur.js</code> : lecture, pseudonymisation, statistiques, exports ;</li>
+  <li><code>app.js</code> : l'interface ;</li>
+  <li><code>page.html</code> : le gabarit de la page ;</li>
+  <li><code>prenoms.js</code> : les prénoms INSEE, produits par <code>outils/prenoms_insee.py</code>.</li>
+</ul>
+<p>La page unique se reconstruit avec <code>node outils/construire.js</code>, après <code>npm install</code> dans <code>outils/</code> (pdf.js 3.11.174).</p>
+<p>Les tests :</p>
+<ul>
+  <li><code>node tests/unitaires.js</code> ;</li>
+  <li><code>node tests/tester.js &lt;dossier de PDF&gt; --json</code> : lecture et pseudonymisation ;</li>
+  <li><code>node tests/navigateur.js &lt;dossier de PDF&gt; &lt;dossier de sortie&gt;</code> : test complet dans Chrome sans fenêtre.</li>
+</ul>
+</main></body>
+</html>

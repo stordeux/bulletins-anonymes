@@ -1,0 +1,7 @@
+exemples/
+BULLETIN/
+outils/node_modules/
+outils/package-lock.json
+*.zip
+TABLE-CORRESPONDANCE*
+SORTIES/

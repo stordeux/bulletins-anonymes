@@ -1,0 +1,806 @@
+// Moteur de l'appli « Bulletins anonymes » : lecture des bulletins Pronote, pseudonymisation,
+// statistiques et exports. Aucune IA : uniquement des règles fixes (positions dans la page,
+// expressions régulières, listes de mots) et des calculs statistiques classiques.
+// Ce fichier sert à la fois dans la page HTML et dans les tests Node (tests/tester.js).
+'use strict';
+
+const Moteur = (() => {
+  // ---------------------------------------------------------------- outils texte
+  const sansAccents = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const cle = s => sansAccents(String(s)).toUpperCase().replace(/\s+/g, ' ').trim();
+  const nombreFr = s => {
+    const m = /^-?\d{1,3}(?:[.,]\d{1,3})?$/.test(s) ? parseFloat(s.replace(',', '.')) : NaN;
+    return Number.isFinite(m) ? m : null;
+  };
+  const arrondi = (v, n = 2) => (v == null || !Number.isFinite(v)) ? null : Math.round(v * 10 ** n) / 10 ** n;
+  const nettoyerEspaces = s => s.replace(/\s+/g, ' ').replace(/\s+([,.])(?=\s|$)/g, '$1').trim();
+  const estMajuscules = s => /\p{L}/u.test(s) && !/\p{Ll}/u.test(s);
+  const echapperRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // motif qui reconnaît une lettre avec ou sans accent
+  const ACCENTS = { a: 'aàâä', e: 'eéèêë', i: 'iîï', o: 'oôö', u: 'uùûü', c: 'cç', y: 'yÿ', n: 'nñ' };
+  const motifSouple = mot => [...sansAccents(mot).toLowerCase()].map(ch => {
+    if (ACCENTS[ch]) return `[${ACCENTS[ch]}${ACCENTS[ch].toUpperCase()}]`;
+    if (ch === '-' || ch === ' ') return "[-\\s]";
+    if (ch === "'") return "['’]";
+    return /[a-z]/.test(ch) ? `[${ch}${ch.toUpperCase()}]` : echapperRegex(ch);
+  }).join('');
+  const motEntier = corps => new RegExp(`(?<![\\p{L}\\p{N}])(?:${corps})(?![\\p{L}\\p{N}])`, 'gu');
+
+  // ---------------------------------------------------------------- éléments de texte
+  // Pronote dessine les niveaux de compétence avec un carré (caractère privé U+E9AC d'une
+  // police de symboles) dont seule la COULEUR dit le niveau. pdf.js donne la position des
+  // caractères (getTextContent) et, séparément, la couleur de chaque tracé (getOperatorList) :
+  // on relève dans l'ordre la couleur de chaque carré tracé, puis on l'associe au n-ième
+  // carré du texte.
+  const CARRE = '\uE9AC';
+  function couleursCarres(opList, OPS) {
+    const res = [];
+    let couleur = '0,0,0';
+    for (let i = 0; i < opList.fnArray.length; i++) {
+      const fn = opList.fnArray[i], a = opList.argsArray[i];
+      if (fn === OPS.setFillRGBColor) couleur = typeof a[0] === 'string' ? hexVersRvb(a[0]) : Array.from(a).slice(0, 3).join(',');
+      else if (fn === OPS.showText || fn === OPS.showSpacedText) {
+        for (const g of a[0] || []) if (g && g.unicode === CARRE) res.push(couleur);
+      }
+    }
+    return res;
+  }
+  const hexVersRvb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',');
+  const estGris = c => { const [r, g, b] = c.split(',').map(Number); return Math.abs(r - g) < 12 && Math.abs(g - b) < 12; };
+
+  // Convertit le résultat de page.getTextContent() de pdf.js en liste simple. Les carrés de
+  // couleur (s'il y en a) sont rangés à part dans la propriété « carres » de la liste.
+  function elementsDepuisPdfjs(textContent, couleurs) {
+    const els = [], carres = [];
+    let k = 0;
+    const nCarres = textContent.items.reduce((s, it) => s + ((it.str || '').split(CARRE).length - 1), 0);
+    const assez = !!couleurs && couleurs.length === nCarres;
+    for (const it of textContent.items) {
+      const brut = it.str || '';
+      const [a, b, , , e, f] = it.transform;
+      for (let n = brut.split(CARRE).length - 1; n > 0; n--, k++) {
+        const c = assez ? couleurs[k] : null;
+        if (c && !estGris(c)) carres.push({ x: e, y: f, w: it.width, couleur: c });
+      }
+      // autres symboles privés (contours, croix…) et caractères de contrôle : retirés
+      const str = brut.replace(/[\uE000-\uF8FF\u0000-\u001F]/g, '');
+      if (!str.trim()) continue;
+      els.push({ s: str.replace(/\s+/g, ' ').trim(), x: e, y: f, w: it.width, h: it.height || Math.abs(a), rot: Math.abs(b) > 0.01 });
+    }
+    const res = fusionnerVoisins(els);
+    res.carres = carres;
+    res.couleursIncompletes = nCarres > 0 && !assez;
+    return res;
+  }
+
+  // Recolle les morceaux d'une même ligne séparés de moins de 3 points.
+  function fusionnerVoisins(els) {
+    const tries = [...els].sort((p, q) => (Math.abs(p.y - q.y) < 0.8 ? p.x - q.x : q.y - p.y));
+    const res = [];
+    for (const e of tries) {
+      const d = res[res.length - 1];
+      if (d && !d.rot && !e.rot && Math.abs(d.y - e.y) < 0.8) {
+        const ecart = e.x - (d.x + d.w);
+        if (ecart > -1 && ecart < 3) {
+          d.s = d.s + (ecart > 1 ? ' ' : '') + e.s;
+          d.w = e.x + e.w - d.x;
+          continue;
+        }
+      }
+      res.push({ ...e });
+    }
+    return res;
+  }
+
+  // Regroupe des éléments en lignes (même hauteur à 1,5 pt près), du haut vers le bas.
+  function lignes(els) {
+    const tries = [...els].sort((p, q) => q.y - p.y || p.x - q.x);
+    const res = [];
+    for (const e of tries) {
+      const l = res[res.length - 1];
+      if (l && Math.abs(l.y - e.y) < 1.5) l.els.push(e); else res.push({ y: e.y, els: [e] });
+    }
+    for (const l of res) { l.els.sort((p, q) => p.x - q.x); l.texte = nettoyerEspaces(l.els.map(e => e.s).join(' ')); }
+    return res;
+  }
+
+  // ---------------------------------------------------------------- reconnaissance
+  const RE_PROF = /^(?:(?:M\.|MM\.|Mme|MME|Mmes|Mlle|MLLE|Mr|Me)\s+\S.*|CNED)$/;
+  const RE_SECTION = /^(TRONC COMMUN|OPTIONS?(?: FACULTATIVES?| OBLIGATOIRES?)?|SP[ÉE]CIALIT[ÉE]S?|ENSEIGNEMENTS?(?: .*)?|LANGUES?(?: VIVANTES?)?|P[ÔO]LES?(?: .*)?|DISCIPLINES?(?: .*)?|AUTRES?(?: .*)?|MATI[ÈE]RES?(?: .*)?)$/;
+  const RE_PIED = /^(Avis de l'[ée]quipe|Appr[ée]ciation (globale|g[ée]n[ée]rale)|Avis du (conseil|chef)|Intentions d'orientation|Mentions?\s*:|Aucune absence|Absences?\b|Retards?\b|\d+\s*(demi-journ[ée]es?|absences?|retards?)\b|Vie scolaire|Le (chef d'[ée]tablissement|proviseur|principal)|Tr[èe]s bonne ma[îi]trise|Non [ée]valu[ée]|©)/i;
+  const RE_NUM = /^(\d{1,3}\/\d{1,3}|\d{1,2}[.,]\d{1,2}|\d{1,2}|Disp\.?|Dispens[ée]|Abs\.?|Absent|N\.?\s?[Nn]ot\.?|NN|N\.E\.?|NE|Inapte)$/;
+
+  function typeEnTete(s) {
+    if (/^Rang/i.test(s)) return 'rang';
+    if (/^[TS][1-3]$/.test(s)) return 'prec';   // moyenne de la période précédente
+    if (/^[ÉE]vol/i.test(s)) return 'evol';
+    if (/^Coef/i.test(s)) return 'coef';
+    if (/^(É|E)l[èe]ve$|^Moy\.?\s*[ée]l/i.test(s)) return 'eleve';
+    if (/^Clas|^Moy\.?\s*cl/i.test(s)) return 'classe';
+    if (/^-$|^Min|Plus basse|^Inf/i.test(s)) return 'min';
+    if (/^\+$|^Max|Plus haute|^Sup/i.test(s)) return 'max';
+    if (/Comp[ée]tences/i.test(s)) return 'comp';
+    if (/D[ée]tail/i.test(s)) return 'detail';
+    if (/^Pos/i.test(s)) return 'pos';
+    if (/^Appr[ée]ciation|^Acquisitions/i.test(s)) return 'appr';
+    if (/Principaux [ée]l[ée]ments|programme/i.test(s)) return 'prog';
+    return null;
+  }
+
+  function periodeNormalisee(t) {
+    let m = /(\d)\s*(?:er|[èe]me|e|nd)?\s*trimestre|trimestre\s*(\d)/i.exec(t);
+    if (m) return 'T' + (m[1] || m[2]);
+    m = /(\d)\s*(?:er|[èe]me|e|nd)?\s*semestre|semestre\s*(\d)/i.exec(t);
+    if (m) return 'S' + (m[1] || m[2]);
+    if (/ann[ée]e/i.test(t)) return 'A';
+    return t.trim();
+  }
+
+  // Sépare « DURAND Léa » en nom de famille (majuscules) et prénom.
+  function decouperNom(nomComplet) {
+    const mots = nomComplet.trim().split(/\s+/);
+    const fam = [], pre = [];
+    for (const m of mots) (pre.length === 0 && estMajuscules(m) ? fam : pre).push(m);
+    if (!pre.length && fam.length > 1) pre.push(fam.pop());
+    return { nom: fam.join(' '), prenom: pre.join(' ') };
+  }
+
+  // ---------------------------------------------------------------- lecture d'une page
+  function lirePage(els) {
+    const alertes = [];
+    const b = { eleve: null, annee: null, periode: null, classe: null, effectif: null, profsPrincipaux: [],
+      matieres: [], avis: '', mention: '', absencesTexte: '', demiJournees: null, nonJustifiees: null, retards: null,
+      orientation: '', alertes };
+
+    // --- en-tête
+    const titre = els.find(e => /^(Bulletin|Bilan)\b/i.test(e.s));
+    if (titre) b.periode = periodeNormalisee(titre.s.replace(/^(Bulletin|Bilan p[ée]riodique)\s+(du|de|des)?\s*/i, ''));
+    const an = els.find(e => /Ann[ée]e scolaire/i.test(e.s));
+    if (an) { const m = /(\d{4})\s*[\/-]\s*(\d{4})/.exec(an.s); if (m) b.annee = `${m[1]}-${m[2]}`; }
+    const ne = els.find(e => /^N[ée]e?\s*(\(e\))?\s*le\b/i.test(e.s));
+    let nomEl = null;
+    if (ne) nomEl = els.filter(e => e !== ne && Math.abs(e.x - ne.x) < 4 && e.y > ne.y && e.y - ne.y < 25 && /\p{Lu}{2,}/u.test(e.s) && !/^(Bulletin|Bilan)/i.test(e.s))
+      .sort((p, q) => p.y - q.y)[0];
+    if (!nomEl && titre) nomEl = els.filter(e => Math.abs(e.x - titre.x) < 4 && e.y < titre.y && titre.y - e.y < 30).sort((p, q) => q.y - p.y)[0];
+    if (nomEl) b.eleve = nettoyerEspaces(nomEl.s);
+    if (nomEl) {
+      const cand = els.filter(e => Math.abs(e.x - nomEl.x) < 4 && e.y < nomEl.y && nomEl.y - e.y < 60
+        && /^[\p{L}\p{N}][\p{L}\p{N} .°-]{0,14}$/u.test(e.s) && !/^(N[ée]|INE|Professeur|Bulletin)/i.test(e.s) && e !== nomEl);
+      cand.sort((p, q) => q.h - p.h || q.y - p.y);
+      if (cand[0]) b.classe = cand[0].s;
+    }
+    const eff = els.find(e => /\((\d+)\s*[ÉE]l[èe]ves?\)/i.test(e.s));
+    if (eff) b.effectif = +/\((\d+)/.exec(eff.s)[1];
+    const pp = els.find(e => /Professeur(s|\(e\))?\s+principa/i.test(e.s));
+    if (pp) b.profsPrincipaux = pp.s.replace(/^.*?:\s*/, '').split(',').map(s => s.trim()).filter(Boolean);
+
+    // --- en-têtes du tableau et colonnes
+    const matH = els.find(e => /^Mati[èe]res?$/i.test(e.s));
+    if (!matH) { alertes.push("Tableau des matières introuvable (pas d'en-tête « Matières »)."); return b; }
+    const NUM = new Set(['rang', 'coef', 'eleve', 'classe', 'min', 'max', 'prec', 'evol']);
+    const cols = els.filter(e => Math.abs(e.y - matH.y) < 8 && e !== matH && e.x > matH.x)
+      .map(e => ({ type: typeEnTete(e.s), x: e.x, w: e.w, c: e.x + e.w / 2, s: e.s })).filter(e => e.type)
+      .sort((p, q) => p.x - q.x);
+    if (!cols.length) { alertes.push('Colonnes du tableau non reconnues.'); return b; }
+    cols.forEach((col, i) => {
+      const prev = cols[i - 1];
+      if (!prev) col.from = NUM.has(col.type) ? col.c - 12 : col.x - 3;
+      else if (NUM.has(col.type) && NUM.has(prev.type)) col.from = (prev.c + col.c) / 2;
+      else if (NUM.has(col.type)) col.from = Math.max(col.c - 10, prev.x + 1);
+      else if (col.type === 'pos') col.from = col.x - 6;
+      else if (NUM.has(prev.type) || prev.type === 'pos') col.from = Math.max(prev.x + prev.w + 1.5, prev.c + 6);
+      else col.from = prev.x + prev.w + 1;
+    });
+    const zone = x => { let z = null; for (const c of cols) if (c.from <= x) z = c; return z; };
+    const xGauche = cols[0].from;
+    const colComp = cols.find(c => c.type === 'comp');
+    const colAppr = cols.find(c => c.type === 'appr');
+    const haut = Math.min(...els.filter(e => Math.abs(e.y - matH.y) < 8).map(e => e.y)) - 1;
+
+    // --- bas du tableau : premier élément de pied de page sous les en-têtes
+    const pieds = els.filter(e => e.y < haut && e.x < xGauche && RE_PIED.test(e.s));
+    const bas = pieds.length ? Math.max(...pieds.map(e => e.y)) + 1 : -Infinity;
+
+    // --- matières (colonne de gauche) et lignes de regroupement (pôles, sections)
+    const gauche = els.filter(e => e.y < haut && e.y > bas && e.x < xGauche && !e.rot);
+    const matieresEl = gauche.filter(e => estMajuscules(e.s) && !RE_PROF.test(e.s) && /\p{L}{2,}/u.test(e.s));
+    const xMat = matieresEl.length ? Math.min(...matieresEl.map(e => e.x)) : matH.x;
+    const sectionsEl = gauche.filter(e => !matieresEl.includes(e) && !RE_PROF.test(e.s) && e.x < xMat + 4 && /\p{L}{3,}/u.test(e.s));
+    const lignesG = [...matieresEl.map(e => ({ e, sec: false })), ...sectionsEl.map(e => ({ e, sec: true }))]
+      .sort((p, q) => q.e.y - p.e.y)
+      .filter((l, i, t) => !(i && Math.abs(t[i - 1].e.y - l.e.y) < 1 && t[i - 1].e.s === l.e.s));
+    const droite = els.filter(e => e.y < haut && e.y > bas && e.x >= xGauche && !e.rot);
+    const niveau = niveauxDeLegende(els);
+    const carres = (els.carres || []).filter(q => q.y < haut && q.y > bas && (!colAppr || q.x < colAppr.x - 15))
+      .map(q => ({ ...q, niveau: niveau(q.couleur) }));
+    if (els.couleursIncompletes) alertes.push('Couleurs des carrés de compétences non lues.');
+    let section = '';
+    lignesG.forEach((l, i) => {
+      const c = l.e, top = c.y + 3, bot = i + 1 < lignesG.length ? lignesG[i + 1].e.y + 3 : bas;
+      const dans = e => e.y <= top && e.y > bot;
+      if (l.sec) { section = nettoyerEspaces(c.s); return; }
+      const profsEl = gauche.filter(e => dans(e) && RE_PROF.test(e.s));
+      const autresG = gauche.filter(e => dans(e) && e !== c && !RE_PROF.test(e.s) && e.x >= c.x + 40);
+      const droits = droite.filter(dans);
+      if (RE_SECTION.test(c.s) || (!profsEl.length && !droits.length)) { section = c.s; return; }
+      const m = lireDroite(droits, cols, zone, colComp ? autresG : [], colAppr, carres.filter(dans));
+      if (/MOYENNE/.test(cle(c.s))) { b.moyenneGenerale = m.eleve; return; }
+      b.matieres.push({
+        section, matiere: nettoyerEspaces(c.s),
+        profs: profsEl.flatMap(e => e.s.split(',')).map(s => nettoyerEspaces(s)).filter(Boolean),
+        rang: m.rang, rangSur: m.rangSur, coef: m.coef, moyEleve: m.eleve, statut: m.statut,
+        moyClasse: m.classe, min: m.min, max: m.max,
+        competences: m.competences, position: m.position, appreciation: m.appreciation,
+      });
+    });
+
+    // --- pied de page
+    let champ = null;
+    for (const l of lignes(els.filter(e => e.y <= bas && !e.rot))) {
+      let t = l.texte;
+      if (/^©|Index Education/i.test(t) || /ma[îi]trise/i.test(t) && /Tr[èe]s bonne|insuffisante/i.test(t) || /^Non [ée]valu/i.test(t) || /^Dispens[ée]$/i.test(t)) continue;
+      let m;
+      if ((m = /^(Avis de l'[ée]quipe p[ée]dagogique|Appr[ée]ciation (?:globale|g[ée]n[ée]rale)|Avis du conseil de classe|Avis du chef d'[ée]tablissement)\s*:?\s*(.*)$/i.exec(t))) { champ = 'avis'; b.avis = nettoyerEspaces((b.avis ? b.avis + ' ' : '') + m[2]); continue; }
+      if ((m = /^Mentions?\s*:\s*(.*)$/i.exec(t))) { champ = null; b.mention = m[1].trim(); continue; }
+      if (/^Intentions d'orientation/i.test(t)) { champ = 'orientation'; continue; }
+      if (/absence|retard|demi-journ/i.test(t) && t.length < 200 && champ !== 'avis') {
+        b.absencesTexte = nettoyerEspaces((b.absencesTexte ? b.absencesTexte + ' ' : '') + t);
+        if (/Aucune absence/i.test(t)) b.demiJournees = 0;
+        if (/Aucun retard/i.test(t)) b.retards = 0;
+        if ((m = /(\d+)\s*(?:demi-journ[ée]es?|absences?)/i.exec(t))) b.demiJournees = +m[1];
+        if ((m = /(\d+)\s*non justifi/i.exec(t))) b.nonJustifiees = +m[1];
+        if ((m = /(\d+)\s*retards?/i.exec(t)) || (m = /retards?\s*:\s*(\d+)/i.exec(t))) b.retards = +m[1];
+        champ = null; continue;
+      }
+      if (champ === 'avis') b.avis = nettoyerEspaces(b.avis + ' ' + t);
+      else if (champ === 'orientation') b.orientation = nettoyerEspaces(b.orientation + ' ' + t.replace(/^-\s*/, ''));
+    }
+    // signature et adresse de l'établissement parfois collées à la fin de l'avis : coupées
+    const RE_SIGNATURE = /\s*\b(Le|La) (chef d'[ée]tablissement|proviseure?|principale?|directeur|directrice)\b.*$/i;
+    for (const k of ['avis', 'orientation']) b[k] = b[k].replace(RE_SIGNATURE, '').replace(/\s*\b(COLLEGE|COLL[ÈE]GE|LYC[ÉE]E)\b.*(T[ée]l|Email|@).*$/i, '').trim();
+    if (!b.matieres.length) alertes.push('Aucune matière lue.');
+    return b;
+  }
+
+  // Légende des niveaux : libellé -> valeur, et couleur du carré placé juste à gauche du libellé.
+  const NIVEAUX = [[/tr[èe]s bonne ma[îi]trise/i, 4], [/ma[îi]trise satisfaisante/i, 3], [/presque ma[îi]tris/i, 2.5],
+    [/ma[îi]trise fragile/i, 2], [/d[ée]but de ma[îi]trise/i, 1.5], [/ma[îi]trise insuffisante/i, 1]];
+  // Couleurs par défaut de Pronote, si la légende n'est pas lisible.
+  const PALETTE = { '0,128,0': 4, '69,184,81': 3, '173,222,31': 2.5, '255,218,1': 2, '255,136,15': 1.5, '248,10,10': 1 };
+  function niveauxDeLegende(els) {
+    const table = {};
+    for (const e of els) for (const [re, v] of NIVEAUX) {
+      if (!re.test(e.s) || e.s.length > 40) continue;
+      const q = (els.carres || []).filter(q => Math.abs(q.y - e.y) < 4 && q.x < e.x && e.x - q.x < 30).sort((a, b) => b.x - a.x)[0];
+      if (q) table[q.couleur] = v;
+    }
+    const ref = Object.keys(table).length ? table : PALETTE;
+    const dist = (a, b) => { const p = a.split(',').map(Number), q = b.split(',').map(Number); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+    return c => {
+      if (c in ref) return ref[c];
+      const [best] = Object.keys(ref).sort((a, b) => dist(a, c) - dist(b, c));
+      return best && dist(best, c) < 80 ? ref[best] : null;
+    };
+  }
+
+  // Lit la partie droite d'une ligne de matière : nombres, compétences, appréciation.
+  function lireDroite(els, cols, zone, compsGauche, colAppr, carres = []) {
+    const NUM = new Set(['rang', 'coef', 'eleve', 'classe', 'min', 'max', 'prec', 'evol']);
+    const r = { rang: null, rangSur: null, coef: null, eleve: null, statut: null, classe: null, min: null, max: null,
+      competences: [], position: null, appreciation: '' };
+    const appr = [], comps = compsGauche.map(e => ({ y: e.y, s: e.s })), positions = [], chiffres = [];
+    const aCompetences = cols.some(c => c.type === 'comp' || c.type === 'pos') || carres.length > 0;
+    const versTexte = (z, s, y) => {
+      if (!z || z.type === 'appr') { if (!/^[\d\s.,\/+-]+$/.test(s)) appr.push(s); }  // nombre isolé : jamais dans l'appréciation
+      else if (z.type === 'comp') comps.push({ y, s });
+      // 'prog' (éléments du programme) et 'detail' (détail des évaluations) : ignorés
+    };
+    const tries = [...els].sort((p, q) => q.y - p.y || p.x - q.x);
+    for (const e of tries) {
+      // chiffre seul devant un carré de couleur : nombre d'évaluations à ce niveau
+      if (aCompetences && /^\d{1,2}$/.test(e.s) && (!colAppr || e.x < colAppr.x - 15)) { chiffres.push({ x: e.x, y: e.y, w: e.w, v: +e.s }); continue; }
+      const z = zone(e.x);
+      if (!z || !NUM.has(z.type)) { versTexte(z, e.s, e.y); continue; }
+      // morceau qui commence dans la zone des nombres : jetons numériques puis texte éventuel
+      const mots = e.s.split(' ');
+      let pos = 0, k = -1;
+      for (let i = 0; i < mots.length; i++) {
+        const mot = mots[i];
+        const xm = e.x + e.w * (pos + mot.length / 2) / e.s.length;
+        pos += mot.length + 1;
+        if (RE_NUM.test(mot)) {
+          if (k < 0) { const zm = zone(xm); k = cols.indexOf(zm && NUM.has(zm.type) ? zm : z); }
+          else { do k++; while (k < cols.length && !NUM.has(cols[k].type)); }
+          if (k < cols.length) { ranger(r, cols[k].type, mot); continue; }
+        }
+        let j = Math.max(k, cols.indexOf(z)) + 1;
+        while (j < cols.length && NUM.has(cols[j].type)) j++;
+        versTexte(cols[j] || colAppr, mots.slice(i).join(' '), e.y);
+        break;
+      }
+    }
+    // Niveaux : chaque carré de couleur = un niveau ; le chiffre juste à sa gauche = nombre
+    // d'évaluations à ce niveau (1 s'il n'y en a pas). Sans carré, un chiffre 1-4 seul dans la
+    // colonne « Pos. » est pris comme niveau.
+    if (carres.length) {
+      for (const q of carres) {
+        if (q.niveau == null) continue;
+        const ch = chiffres.find(d => !d.pris && Math.abs(d.y - q.y) < 2.5 && d.x < q.x && q.x - (d.x + d.w) < 4);
+        if (ch) ch.pris = true;
+        positions.push({ y: q.y, v: q.niveau, n: ch ? ch.v : 1 });
+      }
+    } else {
+      const colPos = cols.find(c => c.type === 'pos');
+      for (const d of chiffres) if (colPos && d.x >= colPos.from && d.v >= 1 && d.v <= 4) positions.push({ y: d.y, v: d.v, n: 1 });
+    }
+    const moyPond = ps => { const n = ps.reduce((s, p) => s + p.n, 0); return n ? arrondi(ps.reduce((s, p) => s + p.v * p.n, 0) / n) : null; };
+    comps.sort((p, q) => q.y - p.y);
+    for (const c of comps) {
+      const ps = positions.filter(q => !q.pris && Math.abs(q.y - c.y) < 2.5);
+      const prec = r.competences[r.competences.length - 1];
+      if (!ps.length && prec && !/^(D\d|-|•)/.test(c.s)) { prec.libelle = nettoyerEspaces(prec.libelle + ' ' + c.s); continue; }
+      r.competences.push({ libelle: nettoyerEspaces(c.s), position: moyPond(ps), evaluations: ps.reduce((s, p) => s + p.n, 0) });
+      ps.forEach(p => { p.pris = true; });
+    }
+    const seules = positions.filter(p => !p.pris);
+    if (seules.length) r.position = moyPond(seules);
+    else {
+      const ps = r.competences.filter(c => c.position != null).map(c => ({ v: c.position, n: c.evaluations || 1 }));
+      r.position = moyPond(ps);
+    }
+    // les chiffres non rattachés à un carré retournent dans l'appréciation (cas rare)
+    for (const d of chiffres) if (!d.pris && !positions.some(p => p.y === d.y && p.v === d.v)) appr.push(String(d.v));
+    r.appreciation = nettoyerEspaces(appr.join(' '));
+    return r;
+  }
+
+  function ranger(r, type, mot) {
+    if (type === 'rang') { const m = /^(\d+)\/(\d+)$/.exec(mot); if (m) { r.rang = +m[1]; r.rangSur = +m[2]; } else if (nombreFr(mot) != null) r.rang = nombreFr(mot); return; }
+    const v = nombreFr(mot);
+    if (type === 'eleve' && v == null) { r.statut = mot.replace(/\.$/, ''); return; }
+    if (v == null) return;
+    if (type === 'prec') r.precedente = v;
+    else if (type in r) r[type] = v;
+  }
+
+  // Lit tout un PDF : liste de pages (chacune = liste d'éléments) -> liste de bulletins.
+  function lireDocument(pages, nomFichier) {
+    const res = [];
+    for (const els of pages) {
+      const b = lirePage(els);
+      if (!b.eleve && res.length) {          // page de suite : on ajoute les matières au bulletin précédent
+        const prec = res[res.length - 1];
+        prec.matieres.push(...b.matieres);
+        for (const k of ['avis', 'mention', 'absencesTexte', 'orientation']) if (b[k] && !prec[k]) prec[k] = b[k];
+        continue;
+      }
+      if (!b.eleve) b.alertes.push("Nom de l'élève introuvable.");
+      b.fichier = nomFichier;
+      res.push(b);
+    }
+    return res;
+  }
+
+  // ---------------------------------------------------------------- genre
+  const ADJ = [['serieux', 'serieuse'], ['applique', 'appliquee'], ['motive', 'motivee'], ['investi', 'investie'],
+    ['implique', 'impliquee'], ['attentif', 'attentive'], ['discret', 'discrete'], ['travailleur', 'travailleuse'],
+    ['studieux', 'studieuse'], ['curieux', 'curieuse'], ['consciencieux', 'consciencieuse'], ['bavard', 'bavarde'],
+    ['dissipe', 'dissipee'], ['distrait', 'distraite'], ['actif', 'active'], ['assidu', 'assidue'], ['interesse', 'interessee'],
+    ['concentre', 'concentree'], ['precis', 'precise'], ['rigoureux', 'rigoureuse'], ['reserve', 'reservee'],
+    ['agite', 'agitee'], ['passif', 'passive'], ['brillant', 'brillante'], ['doue', 'douee'], ['timide', null],
+    ['organise', 'organisee'], ['soigneux', 'soigneuse'], ['perseverant', 'perseverante'], ['volontaire', null], ['pertinent', 'pertinente']];
+  const ADJ_M = new Set(ADJ.map(a => a[0])), ADJ_F = new Set(ADJ.map(a => a[1]).filter(Boolean));
+  const RE_ACCORD = /\b(?:eleve|est|es|etes|soit|sois|soyez|reste|restez|semble|parait|il|elle|vous|tu)\s+(?:(?:tres|trop|assez|plus|bien|peu|vraiment|toujours|souvent|un peu|parfois|encore|si|particulierement)\s+)*([a-z]+)/g;
+
+  function indicesGenreTexte(textes) {
+    let f = 0, g = 0;
+    for (const t0 of textes) {
+      const t = sansAccents(t0).toLowerCase();
+      f += (t.match(/\bune eleve\b/g) || []).length * 2 + (t.match(/\belle (est|a|doit|peut|devra|devrait|travaille|participe|fait|se|reste|semble|progresse|montre)\b/g) || []).length;
+      g += (t.match(/\bun eleve\b/g) || []).length * 2 + (t.match(/\bil (est|a|doit|devra|devrait|travaille|participe|fait|reste|progresse|montre)\b/g) || []).length;
+      for (const m of t.matchAll(RE_ACCORD)) { if (ADJ_F.has(m[1])) f++; else if (ADJ_M.has(m[1])) g++; }
+    }
+    return { f, g };
+  }
+
+  let tablePrenoms = null;
+  function partFillesPrenom(prenom, source) {
+    if (!tablePrenoms) {
+      tablePrenoms = new Map();
+      for (const p of (source || '').split(',')) { const i = p.lastIndexOf(':'); if (i > 0) tablePrenoms.set(p.slice(0, i), +p.slice(i + 1)); }
+    }
+    const k = cle(prenom).replace(/ /g, '-');
+    if (tablePrenoms.has(k)) return tablePrenoms.get(k);
+    const premier = k.split('-')[0];
+    return tablePrenoms.has(premier) ? tablePrenoms.get(premier) : null;
+  }
+
+  function proposerGenreEleve(prenom, textes, prenomsInsee) {
+    const p = partFillesPrenom(prenom, prenomsInsee);
+    const { f, g } = indicesGenreTexte(textes);
+    if (p != null && p >= 90) return { genre: 'F', source: `prénom (${p} % de filles, INSEE)` + (g > f ? ' — ⚠ accords du texte au masculin' : '') };
+    if (p != null && p <= 10) return { genre: 'G', source: `prénom (${100 - p} % de garçons, INSEE)` + (f > g ? ' — ⚠ accords du texte au féminin' : '') };
+    if (f > g) return { genre: 'F', source: `accords des appréciations (${f} indices F / ${g} G)` + (p != null ? `, prénom mixte (${p} % F)` : '') };
+    if (g > f) return { genre: 'G', source: `accords des appréciations (${g} indices G / ${f} F)` + (p != null ? `, prénom mixte (${p} % F)` : '') };
+    return { genre: '?', source: 'indéterminé : à renseigner' };
+  }
+
+  const genreProf = nom => /^(Mme|MME|Mmes|Mlle|MLLE)\b/.test(nom) ? 'F' : /^(M\.|Mr|MM\.)/.test(nom) ? 'H' : '?';
+  const estOrganisme = nom => /^CNED$/i.test(nom.trim());
+  const cleProf = nom => cle(nom).replace(/^(M\.|MME|MLLE|MR|MMES|MM\.)\s*/, '');
+
+  // ---------------------------------------------------------------- pseudonymisation
+  function melanger(t, graine) {
+    let s = graine >>> 0 || 1;
+    const alea = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(alea() * (i + 1)); [t[i], t[j]] = [t[j], t[i]]; }
+    return t;
+  }
+
+  // Construit (ou complète) la table de correspondance. Les codes sont donnés dans un ordre
+  // aléatoire, pour que E1 ne soit pas le premier de la liste alphabétique.
+  function construireTable(bulletins, tableExistante, prenomsInsee) {
+    const table = { version: 1, eleves: {}, profs: {}, mots: {}, ...(tableExistante ? JSON.parse(JSON.stringify(tableExistante)) : {}) };
+    const max = (obj, l) => Math.max(0, ...Object.values(obj).map(v => +String(v.code).slice(l.length) || 0));
+    const nouveauxE = [], nouveauxP = [];
+    const textesEleve = {};
+    for (const b of bulletins) {
+      if (!b.eleve) continue;
+      const k = cle(b.eleve);
+      (textesEleve[k] = textesEleve[k] || []).push(...b.matieres.map(m => m.appreciation), b.avis);
+      if (!table.eleves[k] && !nouveauxE.includes(k)) nouveauxE.push(k);
+      for (const m of b.matieres) for (const p of m.profs) {
+        if (estOrganisme(p)) continue;
+        const kp = cleProf(p);
+        if (!table.profs[kp] && !nouveauxP.includes(kp)) { nouveauxP.push(kp); table.profs[kp] = { nom: p, code: null, genre: genreProf(p) }; }
+      }
+      for (const p of b.profsPrincipaux) {
+        const kp = cleProf(p);
+        if (!estOrganisme(p) && !table.profs[kp] && !nouveauxP.includes(kp)) { nouveauxP.push(kp); table.profs[kp] = { nom: p, code: null, genre: genreProf(p) }; }
+      }
+    }
+    const graine = Date.now() ^ (Math.random() * 1e9);
+    let n = max(table.eleves, 'E');
+    for (const k of melanger(nouveauxE, graine)) {
+      const b = bulletins.find(x => x.eleve && cle(x.eleve) === k);
+      const { nom, prenom } = decouperNom(b.eleve);
+      const prop = proposerGenreEleve(prenom, textesEleve[k], prenomsInsee);
+      table.eleves[k] = { nom: b.eleve, nomFamille: nom, prenom, code: 'E' + (++n), genre: prop.genre, sourceGenre: prop.source };
+    }
+    let q = max(table.profs, 'P');
+    for (const k of melanger(nouveauxP, graine + 7)) table.profs[k].code = 'P' + (++q);
+    return table;
+  }
+
+  const MOTS_COURANTS = new Set(['LE', 'LA', 'LES', 'DE', 'DU', 'DES', 'ET', 'EN', 'UN', 'UNE', 'AU', 'AUX', 'BON', 'BIEN', 'TRES', 'ART', 'ROSE', 'ANGE', 'NOEL', 'MAI', 'AVRIL']);
+
+  // Liste des remplacements nom réel -> code, du plus long au plus court.
+  function remplacements(table) {
+    const r = [];
+    for (const e of Object.values(table.eleves)) {
+      r.push([e.nom, e.code]);
+      if (e.prenom) r.push([`${e.prenom} ${e.nomFamille}`, e.code], [e.prenom, e.code]);
+      for (const part of (e.prenom || '').split(/[-\s]/)) if (part.length >= 3 && !MOTS_COURANTS.has(cle(part))) r.push([part, e.code]);
+      for (const part of (e.nomFamille || '').split(/[-\s]/)) if (part.length >= 3 && !MOTS_COURANTS.has(cle(part))) r.push([part, e.code]);
+    }
+    for (const p of Object.values(table.profs)) {
+      const nom = p.nom.replace(/^(M\.|Mme|MME|Mlle|MLLE|Mr|Mmes|MM\.)\s*/, '');
+      r.push([`(?:M\\.|Mme|Mlle|Mr|Monsieur|Madame)\\s*${motifSouple(nom)}`, p.code, true]);
+      for (const part of nom.split(/[-\s]/)) if (part.length >= 3 && !MOTS_COURANTS.has(cle(part))) r.push([part, p.code]);
+    }
+    for (const [mot, code] of Object.entries(table.mots || {})) if (code) r.push([mot, code]);
+    r.sort((a, b) => b[0].length - a[0].length);
+    return r.map(([s, code, brut]) => ({ re: motEntier(brut ? s : motifSouple(s)), code }));
+  }
+
+  const appliquer = (texte, reps) => reps.reduce((t, { re, code }) => t.replace(re, code), texte || '');
+
+  // Mots restants qui ressemblent à des noms propres : majuscule en milieu de phrase,
+  // ou mot tout en majuscules inconnu, ou prénom connu de l'INSEE écrit avec majuscule.
+  const SIGLES = new Set(['CNED', 'EPS', 'LV1', 'LV2', 'LV3', 'SVT', 'SES', 'NSI', 'SNT', 'SPC', 'EDS', 'HG', 'HGGSP', 'HLP', 'LLCE', 'DNL', 'EMC', 'AP', 'PPRE', 'PAP', 'PAI', 'CDI', 'CPE', 'TP', 'TD', 'DS', 'DM', 'QCM', 'BAC', 'DNB', 'OK', 'ULIS', 'SEGPA', 'UPE2A', 'FLE', 'TICE', 'PIX', 'ASSR', 'PSC1', 'CAP', 'BTS', 'STMG', 'STI2D', 'ST2S', 'STL', 'LCA', 'LVA', 'LVB', 'UNSS', 'CM', 'CE', 'CP', 'TFE', 'II', 'III', 'IV', 'VI',
+    // vocabulaire de l'orientation et des matières, souvent écrit en majuscules
+    'GENERALE', 'GENERAL', 'PREMIERE', 'SECONDE', 'TERMINALE', 'FAVORABLE', 'DEFAVORABLE', 'RESERVE', 'RESERVES', 'MATHS',
+    'MATEX', 'NSINF', 'SC-IG', 'PH-CH', 'SVT', 'SPC', 'HGGSP', 'SES', 'LLCER', 'HLP', 'TECHNOLOGIQUE', 'PROFESSIONNELLE',
+    'VOIE', 'OPTION', 'SPECIALITE', 'SPECIALITES', 'EXPERTES', 'COMPLEMENTAIRES', 'ANGLAIS', 'ESPAGNOL', 'ALLEMAND', 'RUSSE',
+    'ITALIEN', 'LATIN', 'GREC', 'PHYSIQUE', 'CHIMIE', 'SCIENCES', 'HISTOIRE', 'GEOGRAPHIE', 'FRANCAIS', 'PHILOSOPHIE']);
+  // Distance d'édition (Damerau-Levenshtein), pour repérer un nom mal orthographié (« Clhoé » pour « Chloé »).
+  function distance(a, b) {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+      { d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1); }  // lettres interverties
+    return d[a.length][b.length];
+  }
+  // Code proposé si le mot ressemble à un prénom ou un nom de la table (sinon null).
+  function procheDeNom(mot, table) {
+    const m = cle(mot);
+    if (m.length < 4) return null;
+    let best = null;
+    const essayer = (nom, code) => {
+      for (const part of cle(nom || '').split(/[-\s]/)) {
+        if (part.length < 4) continue;
+        const d = distance(m, part);
+        if (d <= (part.length >= 7 ? 2 : 1) && (!best || d < best.d)) best = { d, code };
+      }
+    };
+    for (const e of Object.values(table.eleves)) { essayer(e.prenom, e.code); essayer(e.nomFamille, e.code); }
+    for (const p of Object.values(table.profs)) essayer(p.nom.replace(/^(M\.|Mme|MME|Mlle|MLLE|Mr|MM\.)\s*/, ''), p.code);
+    return best ? best.code : null;
+  }
+
+  function motsSuspects(texte, prenomsInsee) {
+    const res = [];
+    if (!texte) return res;
+    const re = /(?<![\p{L}\p{N}])(\p{Lu}[\p{L}'’-]*)/gu;
+    let m;
+    while ((m = re.exec(texte))) {
+      const mot = m[1].replace(/['’-]+$/, '');
+      if (/^[EP]\d+$/.test(mot) || SIGLES.has(cle(mot))) continue;
+      const avant = texte.slice(0, m.index).trimEnd();
+      const debutPhrase = !avant || /[.!?:;…«"(]$/.test(avant) || /\b(CNED|^)$/.test(avant);
+      const toutMaj = mot.length >= 3 && estMajuscules(mot);
+      const p = partFillesPrenom(mot, prenomsInsee);
+      if ((!debutPhrase && mot.length >= 2) || toutMaj || (p != null && mot.length >= 3 && !debutPhrase)) res.push(mot);
+    }
+    return res;
+  }
+
+  // Applique la table : renvoie les bulletins pseudonymisés (aucun nom réel) et la liste
+  // des mots suspects à faire vérifier.
+  function pseudonymiser(bulletins, table, prenomsInsee) {
+    const reps = remplacements(table);
+    const codeProf = p => estOrganisme(p) ? p.trim().toUpperCase() : (table.profs[cleProf(p)] || {}).code || 'P?';
+    const genreDeProf = p => estOrganisme(p) ? '' : (table.profs[cleProf(p)] || {}).genre || '?';
+    const suspects = new Map();
+    const noter = (texte, ou) => {
+      for (const w of motsSuspects(texte, prenomsInsee)) {
+        if (table.mots && w in table.mots) continue;
+        const s = suspects.get(w) || { mot: w, n: 0, exemples: [], proposition: procheDeNom(w, table) };
+        s.n++;
+        if (s.exemples.length < 3) s.exemples.push(ou + ' : « ' + texte.slice(0, 160) + (texte.length > 160 ? '…' : '') + ' »');
+        suspects.set(w, s);
+      }
+    };
+    const sortie = [];
+    for (const b of bulletins) {
+      if (!b.eleve) continue;
+      const e = table.eleves[cle(b.eleve)];
+      const prenomRe = e.prenom ? motEntier(motifSouple(e.prenom)) : null;
+      const pb = {
+        eleve: e.code, genre: e.genre, classe: b.classe, effectif: b.effectif, annee: b.annee, periode: b.periode,
+        profsPrincipaux: b.profsPrincipaux.map(codeProf),
+        moyenneGeneraleBulletin: b.moyenneGenerale ?? null,
+        avis: appliquer(b.avis, reps), mention: b.mention, orientation: appliquer(b.orientation, reps),
+        absencesTexte: appliquer(b.absencesTexte, reps), demiJournees: b.demiJournees, nonJustifiees: b.nonJustifiees, retards: b.retards,
+        avisCitePrenom: !!(prenomRe && b.avis && prenomRe.test(b.avis)),
+        matieres: b.matieres.map(m => {
+          const a = appliquer(m.appreciation, reps);
+          if (prenomRe) prenomRe.lastIndex = 0;
+          return { ...m, profs: m.profs.map(codeProf), genresProfs: m.profs.map(genreDeProf), appreciation: a,
+            citePrenom: !!(prenomRe && m.appreciation && (prenomRe.lastIndex = 0, prenomRe.test(m.appreciation))),
+            competences: m.competences.map(c => ({ ...c, libelle: appliquer(c.libelle, reps) })) };
+        }),
+      };
+      for (const m of pb.matieres) noter(m.appreciation, `${pb.eleve} ${pb.periode || ''} ${m.matiere}`);
+      noter(pb.avis, `${pb.eleve} ${pb.periode || ''} avis`);
+      noter(pb.orientation, `${pb.eleve} ${pb.periode || ''} orientation`);
+      sortie.push(pb);
+    }
+    // contrôle final : aucun nom de la table ne doit rester
+    const fuites = verifierFuites(sortie, table);
+    return { bulletins: sortie, suspects: [...suspects.values()].sort((a, b) => b.n - a.n), fuites };
+  }
+
+  function verifierFuites(donnees, table) {
+    const texte = sansAccents(JSON.stringify(donnees)).toUpperCase();
+    const fuites = [];
+    const tester = (mot, qui) => {
+      if (!mot || mot.length < 3 || MOTS_COURANTS.has(cle(mot))) return;
+      if (motEntier(echapperRegex(cle(mot))).test(texte)) fuites.push(`${qui} : « ${mot} »`);
+    };
+    for (const e of Object.values(table.eleves)) { tester(e.nomFamille, e.code); for (const p of (e.prenom || '').split(/[-\s]/)) tester(p, e.code); }
+    for (const p of Object.values(table.profs)) for (const part of p.nom.replace(/^(M\.|Mme|MME|Mlle|MLLE|Mr|MM\.)\s*/, '').split(/[-\s]/)) tester(part, p.code);
+    return fuites;
+  }
+
+  // ---------------------------------------------------------------- lexique des appréciations
+  // Catégories de mots (racines, sans accents). Elles servent à compter, pas à juger.
+  const CATEGORIES = {
+    comportement: { titre: 'Comportement, discipline', racines: ['bavard', 'agite', 'agitation', 'dissip', 'turbul', 'bruy', 'insolen', 'perturb', 'impertin', 'distrai', 'dispers', 'inattenti', 'desinvol', 'comportement', 'excit', 'insupport', 'irrespect', 'bavardage', 'calme', 'sage'] },
+    effort: { titre: 'Effort, sérieux, travail', racines: ['serieu', 'travail', 'regul', 'applique', 'application', 'consciencieu', 'studieu', 'assidu', 'effort', 'investi', 'implique', 'implication', 'rigoureu', 'rigueur', 'perseve', 'volontaire', 'motiv', 'soign', 'organis', 'bonne volonte'] },
+    capacites: { titre: 'Capacités, talent, potentiel', racines: ['brillant', 'doue', 'capacite', 'capable', 'potentiel', 'facilite', 'talent', 'intuiti', 'aptitude', 'qualite', 'pertinen', 'vivacite', 'intelligen', 'finesse', 'maturite', 'esprit', 'aise', 'niveau'] },
+    participation: { titre: 'Participation, oral', racines: ['particip', 'oral', 'intervien', 'intervention', 'discret', 'reserve', 'timide', 'parole', 'exprim', 'impliquez-vous', 'imposez'] },
+    eloge: { titre: 'Éloge, encouragement', racines: ['bravo', 'felicit', 'excellent', 'remarquable', 'continuez', 'continue', 'poursuiv', 'encourag', 'tres bon', 'tres bien', 'solide', 'satisfaisant'] },
+    critique: { titre: 'Critique, insuffisance', racines: ['insuffisan', 'decevant', 'decoit', 'faible', 'difficulte', 'lacune', 'manque', 'fragile', 'inquiet', 'alarmant', 'attention', 'dommage', 'perfectible', 'irregul', 'passif', 'superficiel', 'trop peu', 'en baisse'] },
+  };
+  const RE_CAT = Object.fromEntries(Object.entries(CATEGORIES).map(([k, c]) => [k, new RegExp(`(?<![a-z])(?:${c.racines.map(echapperRegex).join('|')})`, 'g')]));
+
+  function analyseTexte(t) {
+    const n = sansAccents(t || '').toLowerCase();
+    const res = { mots: (t || '').split(/\s+/).filter(w => /\p{L}/u.test(w)).length, tu: /(?<![a-z])(tu|te|toi|ton|ta|tes|t')(?![a-z])/.test(n.replace(/’/g, "'")), vous: /(?<![a-z])(vous|votre|vos)(?![a-z])/.test(n) };
+    for (const [k, re] of Object.entries(RE_CAT)) res[k] = (n.match(re) || []).length;
+    return res;
+  }
+
+  // ---------------------------------------------------------------- tableaux à plat
+  function tableauNotes(donnees) {
+    const lignes = [];
+    for (const b of donnees) for (const m of b.matieres) {
+      const a = analyseTexte(m.appreciation);
+      lignes.push({
+        eleve: b.eleve, genre_eleve: b.genre, classe: b.classe, annee: b.annee, periode: b.periode,
+        section: m.section, matiere: m.matiere, profs: m.profs.join(','), genres_profs: m.genresProfs.join(','),
+        rang: m.rang, rang_sur: m.rangSur, moyenne_eleve: m.moyEleve, statut: m.statut || '',
+        moyenne_classe: m.moyClasse, moyenne_min: m.min, moyenne_max: m.max,
+        ecart_a_la_classe: m.moyEleve != null && m.moyClasse != null ? arrondi(m.moyEleve - m.moyClasse) : null,
+        position_competences: m.position, nb_competences: m.competences.length,
+        appreciation: m.appreciation, nb_mots: a.mots, cite_prenom: m.citePrenom ? 1 : 0,
+        tutoiement: a.tu ? 1 : 0, vouvoiement: a.vous ? 1 : 0,
+        ...Object.fromEntries(Object.keys(CATEGORIES).map(k => ['mots_' + k, a[k]])),
+      });
+    }
+    return lignes;
+  }
+
+  function moyenneCalculee(b) {
+    const v = b.matieres.map(m => m.moyEleve).filter(v => v != null);
+    return v.length ? arrondi(v.reduce((s, x) => s + x, 0) / v.length) : null;
+  }
+
+  function tableauEleves(donnees) {
+    return donnees.map(b => ({
+      eleve: b.eleve, genre: b.genre, classe: b.classe, annee: b.annee, periode: b.periode,
+      moyenne_generale_bulletin: b.moyenneGeneraleBulletin, moyenne_calculee: moyenneCalculee(b),
+      nb_matieres: b.matieres.length, nb_matieres_notees: b.matieres.filter(m => m.moyEleve != null).length,
+      nb_sous_10: b.matieres.filter(m => m.moyEleve != null && m.moyEleve < 10).length,
+      position_moyenne: (() => { const v = b.matieres.map(m => m.position).filter(v => v != null); return v.length ? arrondi(v.reduce((s, x) => s + x, 0) / v.length) : null; })(),
+      demi_journees_absence: b.demiJournees, non_justifiees: b.nonJustifiees, retards: b.retards,
+      mention: b.mention, orientation: b.orientation, avis_conseil: b.avis, avis_cite_prenom: b.avisCitePrenom ? 1 : 0,
+    }));
+  }
+
+  function tableauCompetences(donnees) {
+    const l = [];
+    for (const b of donnees) for (const m of b.matieres) for (const c of m.competences)
+      l.push({ eleve: b.eleve, genre_eleve: b.genre, classe: b.classe, periode: b.periode, matiere: m.matiere, profs: m.profs.join(','), competence: c.libelle, position: c.position });
+    return l;
+  }
+
+  // ---------------------------------------------------------------- statistiques
+  const moy = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  const variance = v => { const m = moy(v); return v.length > 1 ? v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1) : null; };
+  const mediane = v => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b); const k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
+
+  // Fonction bêta incomplète régularisée (Numerical Recipes), pour la loi de Student.
+  function lnGamma(z) {
+    const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+    let x = z, y = z, t = x + 5.5; t -= (x + 0.5) * Math.log(t);
+    let s = 1.000000000190015; for (const ci of c) s += ci / ++y;
+    return -t + Math.log(2.5066282746310005 * s / x);
+  }
+  function betacf(a, b, x) {
+    let qab = a + b, qap = a + 1, qam = a - 1, c = 1, d = 1 - qab * x / qap;
+    if (Math.abs(d) < 1e-30) d = 1e-30; d = 1 / d; let h = d;
+    for (let m = 1; m <= 200; m++) {
+      const m2 = 2 * m;
+      let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
+      d = 1 + aa * d; if (Math.abs(d) < 1e-30) d = 1e-30; c = 1 + aa / c; if (Math.abs(c) < 1e-30) c = 1e-30; d = 1 / d; h *= d * c;
+      aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
+      d = 1 + aa * d; if (Math.abs(d) < 1e-30) d = 1e-30; c = 1 + aa / c; if (Math.abs(c) < 1e-30) c = 1e-30; d = 1 / d;
+      const del = d * c; h *= del; if (Math.abs(del - 1) < 3e-12) break;
+    }
+    return h;
+  }
+  function betai(a, b, x) {
+    if (x <= 0) return 0; if (x >= 1) return 1;
+    const bt = Math.exp(lnGamma(a + b) - lnGamma(a) - lnGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+    return x < (a + 1) / (a + b + 2) ? bt * betacf(a, b, x) / a : 1 - bt * betacf(b, a, 1 - x) / b;
+  }
+  // Test de Welch (moyennes de deux groupes, variances différentes) : p bilatéral.
+  function welch(v1, v2) {
+    if (v1.length < 2 || v2.length < 2) return null;
+    const s1 = variance(v1) / v1.length, s2 = variance(v2) / v2.length;
+    if (s1 + s2 === 0) return { t: 0, ddl: v1.length + v2.length - 2, p: 1 };
+    const t = (moy(v1) - moy(v2)) / Math.sqrt(s1 + s2);
+    const ddl = (s1 + s2) ** 2 / (s1 ** 2 / (v1.length - 1) + s2 ** 2 / (v2.length - 1));
+    return { t, ddl, p: betai(ddl / 2, 0.5, ddl / (ddl + t * t)) };
+  }
+  // Écart standardisé (d de Cohen) : 0,2 petit, 0,5 moyen, 0,8 grand.
+  function cohenD(v1, v2) {
+    if (v1.length < 2 || v2.length < 2) return null;
+    const sp = Math.sqrt(((v1.length - 1) * variance(v1) + (v2.length - 1) * variance(v2)) / (v1.length + v2.length - 2));
+    return sp > 0 ? (moy(v1) - moy(v2)) / sp : null;
+  }
+
+  // Compare filles et garçons pour une valeur, groupé par une clé (matière, prof…).
+  function comparerFG(lignes, cleGroupe, valeur, effectifMin = 5) {
+    const groupes = new Map();
+    for (const l of lignes) {
+      const v = valeur(l);
+      if (v == null || !Number.isFinite(v) || (l.genre_eleve !== 'F' && l.genre_eleve !== 'G')) continue;
+      for (const k of [].concat(cleGroupe(l))) {
+        if (!k) continue;
+        const g = groupes.get(k) || { cle: k, F: [], G: [] };
+        g[l.genre_eleve].push(v); groupes.set(k, g);
+      }
+    }
+    return [...groupes.values()].map(g => {
+      const w = welch(g.F, g.G);
+      return { cle: g.cle, nF: g.F.length, nG: g.G.length, moyF: arrondi(moy(g.F)), moyG: arrondi(moy(g.G)),
+        medF: arrondi(mediane(g.F)), medG: arrondi(mediane(g.G)),
+        ecart: g.F.length && g.G.length ? arrondi(moy(g.F) - moy(g.G)) : null,
+        d: arrondi(cohenD(g.F, g.G)), p: w ? arrondi(w.p, 3) : null,
+        fiable: g.F.length >= effectifMin && g.G.length >= effectifMin };
+    }).sort((a, b) => String(a.cle).localeCompare(String(b.cle), 'fr'));
+  }
+
+  // Fréquence des catégories de mots selon le genre (et selon une tranche de moyenne).
+  function lexiqueParGenre(lignesNotes, tranche) {
+    const res = {};
+    for (const l of lignesNotes) {
+      if (!l.appreciation || (l.genre_eleve !== 'F' && l.genre_eleve !== 'G')) continue;
+      if (tranche && !tranche(l)) continue;
+      const g = res[l.genre_eleve] = res[l.genre_eleve] || { n: 0, mots: 0, tu: 0, prenom: 0, ...Object.fromEntries(Object.keys(CATEGORIES).map(k => [k, 0])) };
+      g.n++; g.mots += l.nb_mots; g.tu += l.tutoiement; g.prenom += l.cite_prenom;
+      for (const k of Object.keys(CATEGORIES)) if (l['mots_' + k] > 0) g[k]++;
+    }
+    return res;
+  }
+
+  // Mots les plus fréquents des appréciations, par genre (mots de 4 lettres ou plus, hors outils).
+  const VIDES = new Set('avec dans pour plus mais tout tous toute toutes sont cette celle ceux elle elles nous vous votre vos leur leurs etre avoir fait faire bien tres trop peut doit encore aussi ainsi alors donc comme sans sous entre lors dont quel quelle quels quelles meme memes autre autres trimestre trimestres semestre ensemble resultats resultat eleve eleves classe cours notes note travail'.split(' '));
+  function motsFrequents(lignesNotes, genre, n = 25) {
+    const c = new Map();
+    for (const l of lignesNotes) {
+      if (l.genre_eleve !== genre || !l.appreciation) continue;
+      for (const w of sansAccents(l.appreciation).toLowerCase().match(/[a-z]{4,}/g) || []) if (!VIDES.has(w)) c.set(w, (c.get(w) || 0) + 1);
+    }
+    return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, n);
+  }
+
+  // ---------------------------------------------------------------- exports
+  function versCsv(lignes, colonnes) {
+    if (!lignes.length) return '﻿';
+    colonnes = colonnes || Object.keys(lignes[0]);
+    const champ = v => {
+      if (v == null) return '';
+      if (typeof v === 'number') return String(v).replace('.', ',');
+      const s = String(v);
+      return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    return '﻿' + [colonnes.join(';'), ...lignes.map(l => colonnes.map(c => champ(l[c])).join(';'))].join('\r\n') + '\r\n';
+  }
+
+  // Archive .zip sans compression (format « stored »), pour tout télécharger d'un coup.
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = u => { let c = 0xFFFFFFFF; for (const x of u) c = CRC[(c ^ x) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zip(fichiers) { // fichiers : [{nom, texte}]
+    const enc = new TextEncoder(), parts = [], centr = [];
+    let off = 0;
+    const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF,
+      dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+    for (const f of fichiers) {
+      const nom = enc.encode(f.nom), data = enc.encode(f.texte), crc = crc32(data);
+      const loc = new DataView(new ArrayBuffer(30));
+      [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, dt, 2], [12, dd, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, nom.length, 2], [28, 0, 2]]
+        .forEach(([o, v, n]) => n === 4 ? loc.setUint32(o, v, true) : loc.setUint16(o, v, true));
+      const cen = new DataView(new ArrayBuffer(46));
+      [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, dt, 2], [14, dd, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, nom.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]]
+        .forEach(([o, v, n]) => n === 4 ? cen.setUint32(o, v, true) : cen.setUint16(o, v, true));
+      parts.push(new Uint8Array(loc.buffer), nom, data); centr.push(new Uint8Array(cen.buffer), nom);
+      off += 30 + nom.length + data.length;
+    }
+    const tailleC = centr.reduce((s, p) => s + p.length, 0);
+    const fin = new DataView(new ArrayBuffer(22));
+    [[0, 0x06054b50, 4], [8, fichiers.length, 2], [10, fichiers.length, 2], [12, tailleC, 4], [16, off, 4]]
+      .forEach(([o, v, n]) => n === 4 ? fin.setUint32(o, v, true) : fin.setUint16(o, v, true));
+    return new Blob([...parts, ...centr, new Uint8Array(fin.buffer)], { type: 'application/zip' });
+  }
+
+  return { elementsDepuisPdfjs, couleursCarres, lireDocument, lirePage, decouperNom, construireTable, pseudonymiser, verifierFuites,
+    tableauNotes, tableauEleves, tableauCompetences, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
+    CATEGORIES, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
+})();
+
+if (typeof module !== 'undefined') module.exports = Moteur;

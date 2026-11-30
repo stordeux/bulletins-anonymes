@@ -1,0 +1,425 @@
+// Interface de l'appli « Bulletins anonymes ». Tout se passe dans le navigateur :
+// aucune donnée n'est envoyée (la page interdit toute connexion réseau), aucune IA.
+'use strict';
+
+(() => {
+  const M = Moteur;
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (v, n = 2) => v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: n });
+  const signe = (v, n = 2) => v == null ? '—' : (v > 0 ? '+' : '') + fmt(v, n);
+  const pct = (a, b) => b ? Math.round(100 * a / b) : null;
+  const ORDRE_PERIODES = p => ({ T1: 1, T2: 2, T3: 3, S1: 1, S2: 2, A: 9 }[p] || 5);
+
+  const etat = { bruts: [], table: null, res: null, fichiers: [], erreurs: [], fusions: 0 };
+
+  if (typeof pdfjsLib !== 'undefined') pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+
+  // ------------------------------------------------------------------ étape 1 : lecture
+  async function lirePdf(fichier) {
+    const data = new Uint8Array(await fichier.arrayBuffer());
+    const doc = await pdfjsLib.getDocument({ data, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 }).promise;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const pg = await doc.getPage(i);
+      pages.push(M.elementsDepuisPdfjs(await pg.getTextContent(), M.couleursCarres(await pg.getOperatorList(), pdfjsLib.OPS)));
+    }
+    await doc.destroy();
+    return M.lireDocument(pages, fichier.name);
+  }
+
+  // Un même élève et une même période peuvent venir de plusieurs fichiers (bulletin de notes
+  // + bulletin de compétences, ou doublon) : on les fusionne en un seul bulletin.
+  function fusionner(bulletins) {
+    const parCle = new Map(), res = [];
+    let fusions = 0;
+    for (const b of bulletins) {
+      if (!b.eleve) { res.push(b); continue; }
+      const k = [M.cle(b.eleve), b.annee || b.fichier, b.periode || b.fichier].join('|');
+      const base = parCle.get(k);
+      if (!base) { parCle.set(k, b); res.push(b); continue; }
+      fusions++;
+      base.fichier += ' + ' + b.fichier;
+      for (const m of b.matieres) {
+        const mb = base.matieres.find(x => M.cle(x.matiere) === M.cle(m.matiere));
+        if (!mb) { base.matieres.push(m); continue; }
+        for (const f of ['moyEleve', 'moyClasse', 'min', 'max', 'rang', 'rangSur', 'statut', 'position']) if (mb[f] == null && m[f] != null) mb[f] = m[f];
+        if (!mb.competences.length && m.competences.length) mb.competences = m.competences;
+        if (!mb.appreciation && m.appreciation) mb.appreciation = m.appreciation;
+        if (!mb.profs.length) mb.profs = m.profs;
+      }
+      for (const f of ['avis', 'mention', 'orientation', 'absencesTexte', 'classe', 'effectif']) if (!base[f] && b[f]) base[f] = b[f];
+      for (const f of ['demiJournees', 'nonJustifiees', 'retards', 'moyenneGenerale']) if (base[f] == null && b[f] != null) base[f] = b[f];
+    }
+    return { bulletins: res, fusions };
+  }
+
+  async function ajouterFichiers(liste) {
+    const pdfs = [...liste].filter(f => /\.pdf$/i.test(f.name));
+    const json = [...liste].find(f => /\.json$/i.test(f.name));
+    if (json) await importerTable(json);
+    if (!pdfs.length) return;
+    const prog = $('#progression');
+    prog.hidden = false;
+    for (let i = 0; i < pdfs.length; i++) {
+      prog.textContent = `Lecture ${i + 1} / ${pdfs.length} : ${pdfs[i].name}`;
+      try { etat.bruts.push(...await lirePdf(pdfs[i])); etat.fichiers.push(pdfs[i].name); }
+      catch (e) { etat.erreurs.push(`${pdfs[i].name} : ${e.message || e}`); }
+      await new Promise(r => setTimeout(r, 0));
+    }
+    prog.hidden = true;
+    recalculerTout();
+  }
+
+  function recalculerTout() {
+    const { bulletins, fusions } = fusionner(etat.bruts.map(b => JSON.parse(JSON.stringify(b))));
+    etat.bulletins = bulletins; etat.fusions = fusions;
+    etat.table = M.construireTable(bulletins, etat.table, PRENOMS_INSEE);
+    pseudonymiser();
+  }
+
+  function pseudonymiser() {
+    etat.res = M.pseudonymiser(etat.bulletins, etat.table, PRENOMS_INSEE);
+    afficherLecture(); afficherTable(); afficherSuspects(); afficherAnalyses();
+    for (const id of ['#etape2', '#etape3', '#etape4', '#etape5']) $(id).hidden = !etat.res.bulletins.length;
+  }
+
+  function afficherLecture() {
+    const bs = etat.bulletins;
+    const ok = bs.filter(b => b.eleve);
+    const alertes = bs.filter(b => b.alertes.length);
+    let h = `<p><strong>${etat.fichiers.length}</strong> fichier(s) lu(s), <strong>${ok.length}</strong> bulletin(s) retenu(s)` +
+      (etat.fusions ? `, dont ${etat.fusions} fusion(s) (même élève et même période dans plusieurs fichiers : notes + compétences, ou doublon)` : '') + '.</p>';
+    if (etat.erreurs.length) h += `<div class="alerte"><strong>Fichiers illisibles :</strong><ul>${etat.erreurs.map(e => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
+    if (alertes.length) h += `<div class="alerte"><strong>À vérifier :</strong><ul>${alertes.map(b => `<li>${esc(b.fichier)} : ${esc(b.alertes.join(' '))}</li>`).join('')}</ul></div>`;
+    h += `<details><summary>Détail des bulletins lus (codes seulement)</summary><div class="defile"><table><thead><tr><th>Code</th><th>Classe</th><th>Année</th><th>Période</th><th>Matières</th><th>Notes</th><th>Niveaux de compétences</th><th>Appréciations</th><th>Avis du conseil</th></tr></thead><tbody>` +
+      etat.res.bulletins.map(b => `<tr><td>${esc(b.eleve)}</td><td>${esc(b.classe)}</td><td>${esc(b.annee)}</td><td>${esc(b.periode)}</td><td>${b.matieres.length}</td><td>${b.matieres.filter(m => m.moyEleve != null).length}</td><td>${b.matieres.filter(m => m.position != null).length}</td><td>${b.matieres.filter(m => m.appreciation).length}</td><td>${b.avis ? 'oui' : '—'}</td></tr>`).join('') +
+      '</tbody></table></div></details>';
+    $('#resume-lecture').innerHTML = h;
+  }
+
+  // ------------------------------------------------------------------ étape 2 : pseudonymes
+  function afficherTable() {
+    const t = etat.table;
+    const el = Object.values(t.eleves).sort((a, b) => +a.code.slice(1) - +b.code.slice(1));
+    const pr = Object.values(t.profs).sort((a, b) => +a.code.slice(1) - +b.code.slice(1));
+    const sel = (type, k, v, opts) => `<select data-type="${type}" data-cle="${esc(k)}">${opts.map(([o, l]) => `<option value="${o}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+    const cleE = e => Object.keys(t.eleves).find(k => t.eleves[k] === e);
+    const cleP = p => Object.keys(t.profs).find(k => t.profs[k] === p);
+    const nInc = el.filter(e => e.genre === '?').length;
+    $('#table-eleves').innerHTML = (nInc ? `<p class="alerte">${nInc} élève(s) sans genre : à renseigner, sinon ils sont exclus des comparaisons filles / garçons.</p>` : '') +
+      `<div class="defile"><table><thead><tr><th>Code</th><th>Nom (reste sur cet ordinateur)</th><th>Genre</th><th>D'où vient la proposition</th></tr></thead><tbody>` +
+      el.map(e => `<tr${e.genre === '?' ? ' class="a-voir"' : ''}><td><strong>${esc(e.code)}</strong></td><td class="nom-reel">${esc(e.nom)}</td><td>${sel('eleve', cleE(e), e.genre, [['F', 'Fille'], ['G', 'Garçon'], ['?', '?']])}</td><td class="petit">${esc(e.sourceGenre || 'saisi à la main')}</td></tr>`).join('') + '</tbody></table></div>';
+    $('#table-profs').innerHTML = `<div class="defile"><table><thead><tr><th>Code</th><th>Nom (reste sur cet ordinateur)</th><th>Genre</th></tr></thead><tbody>` +
+      pr.map(p => `<tr><td><strong>${esc(p.code)}</strong></td><td class="nom-reel">${esc(p.nom)}</td><td>${sel('prof', cleP(p), p.genre, [['F', 'Femme'], ['H', 'Homme'], ['?', '?']])}</td></tr>`).join('') + '</tbody></table></div>';
+  }
+
+  document.addEventListener('change', ev => {
+    const s = ev.target;
+    if (s.matches('select[data-type="eleve"]')) { const e = etat.table.eleves[s.dataset.cle]; e.genre = s.value; e.sourceGenre = 'saisi à la main'; pseudonymiser(); }
+    else if (s.matches('select[data-type="prof"]')) { etat.table.profs[s.dataset.cle].genre = s.value; pseudonymiser(); }
+    else if (s.matches('.filtre')) afficherAnalyses();
+  });
+
+  // ------------------------------------------------------------------ étape 3 : vérification des textes
+  function afficherSuspects() {
+    const { suspects, fuites } = etat.res;
+    let h = '';
+    if (fuites.length) h += `<div class="alerte forte"><strong>Des noms de la table restent dans les données :</strong> ${esc(fuites.join(', '))}. Signalez-le : l'export est bloqué.</div>`;
+    else h += '<p class="bon">✔ Contrôle automatique : aucun nom ni prénom de la table de correspondance ne reste dans les données.</p>';
+    const decides = Object.entries(etat.table.mots || {});
+    if (!suspects.length) h += '<p class="bon">✔ Plus aucun mot suspect à examiner.</p>';
+    else {
+      h += `<p>${suspects.length} mot(s) écrits avec une majuscule en milieu de phrase ou tout en majuscules : ce peut être un nom (élève, frère ou sœur, parent, lieu) ou un nom mal orthographié. Pour chacun, choisissez puis cliquez sur « Appliquer ».</p>
+        <div class="defile"><table><thead><tr><th>Mot</th><th>Fois</th><th>Exemples (déjà pseudonymisés)</th><th>Décision</th></tr></thead><tbody>` +
+        suspects.map((s, i) => `<tr><td><strong>${esc(s.mot)}</strong></td><td>${s.n}</td><td class="petit">${s.exemples.map(esc).join('<br>')}</td><td>
+          <select data-mot="${i}">${s.proposition ? `<option value="${esc(s.proposition)}">remplacer par ${esc(s.proposition)} (ressemble à ce nom)</option>` : ''}
+            <option value="">garder (ce n'est pas un nom)</option><option value="[NOM]">remplacer par [NOM]</option><option value="[LIEU]">remplacer par [LIEU]</option>
+            ${s.proposition ? '' : ''}</select></td></tr>`).join('') +
+        '</tbody></table></div><p><button id="appliquer-mots" class="principal">Appliquer ces décisions</button></p>';
+    }
+    if (decides.length) h += `<details><summary>${decides.length} décision(s) déjà prise(s)</summary><p class="petit">${decides.map(([m, c]) => `${esc(m)} → ${c ? esc(c) : 'gardé'}`).join(' · ')}</p><p><button id="oublier-mots">Tout réexaminer</button></p></details>`;
+    $('#suspects').innerHTML = h;
+    const b = $('#appliquer-mots');
+    if (b) b.onclick = () => {
+      document.querySelectorAll('select[data-mot]').forEach(s => { etat.table.mots[suspects[+s.dataset.mot].mot] = s.value; });
+      pseudonymiser();
+    };
+    const o = $('#oublier-mots');
+    if (o) o.onclick = () => { etat.table.mots = {}; pseudonymiser(); };
+  }
+
+  // ------------------------------------------------------------------ étape 4 : analyses
+  function filtrees() {
+    const per = $('#f-periode').value, cl = $('#f-classe').value, an = $('#f-annee').value;
+    return etat.res.bulletins.filter(b => (!per || b.periode === per) && (!cl || b.classe === cl) && (!an || b.annee === an));
+  }
+
+  function remplirFiltres() {
+    const bs = etat.res.bulletins;
+    const opts = (id, vals, tous) => {
+      const s = $(id), v = s.value;
+      const u = [...new Set(vals.filter(Boolean))].sort((a, b) => ORDRE_PERIODES(a) - ORDRE_PERIODES(b) || String(a).localeCompare(b, 'fr'));
+      s.innerHTML = `<option value="">${tous}</option>` + u.map(x => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('');
+    };
+    opts('#f-annee', bs.map(b => b.annee), 'toutes les années');
+    opts('#f-periode', bs.map(b => b.periode), 'toutes les périodes');
+    opts('#f-classe', bs.map(b => b.classe), 'toutes les classes');
+  }
+
+  function afficherAnalyses() {
+    if (!etat.res || !etat.res.bulletins.length) return;
+    remplirFiltres();
+    $('#analyses').innerHTML = rendreAnalyses(filtrees(), lireParams());
+  }
+
+  function lireParams() {
+    return { mode: $('#f-mode').value, seuil: parseFloat($('#p-seuil').value) || 10, nSous: parseInt($('#p-nsous').value) || 3,
+      baisse: parseFloat($('#p-baisse').value) || 2, effMin: parseInt($('#p-effmin').value) || 5 };
+  }
+
+  // Petit graphique : pour chaque groupe, un point filles et un point garçons sur une échelle.
+  function graphiqueEcarts(lignes, min, max, unite) {
+    const L = 560, H = 22, G = 170, D = 40;
+    const x = v => G + (L - G - D) * (v - min) / (max - min);
+    const rows = lignes.filter(r => r.moyF != null && r.moyG != null);
+    if (!rows.length) return '';
+    const h = rows.length * H + 30;
+    let s = `<svg viewBox="0 0 ${L} ${h}" class="graphe" role="img" aria-label="Moyennes des filles et des garçons">`;
+    for (let t = Math.ceil(min); t <= max; t += Math.max(1, Math.round((max - min) / 8))) s += `<line x1="${x(t)}" x2="${x(t)}" y1="0" y2="${h - 20}" class="grille"/><text x="${x(t)}" y="${h - 6}" class="axe">${fmt(t)}</text>`;
+    rows.forEach((r, i) => {
+      const y = i * H + 12;
+      s += `<text x="${G - 8}" y="${y + 4}" class="lib" text-anchor="end">${esc(String(r.cle).slice(0, 26))}</text>
+        <line x1="${x(r.moyF)}" x2="${x(r.moyG)}" y1="${y}" y2="${y}" class="lien${r.fiable ? '' : ' faible'}"/>
+        <circle cx="${x(r.moyG)}" cy="${y}" r="5" class="pt-g${r.fiable ? '' : ' faible'}"><title>Garçons : ${fmt(r.moyG)}${unite} (n=${r.nG})</title></circle>
+        <circle cx="${x(r.moyF)}" cy="${y}" r="5" class="pt-f${r.fiable ? '' : ' faible'}"><title>Filles : ${fmt(r.moyF)}${unite} (n=${r.nF})</title></circle>`;
+    });
+    return s + '</svg><p class="legende"><span class="pastille pt-f"></span> filles <span class="pastille pt-g"></span> garçons — points pâles : effectif trop faible pour conclure</p>';
+  }
+
+  function histogramme(lignesNotes) {
+    const F = lignesNotes.filter(l => l.genre_eleve === 'F' && l.moyenne_eleve != null).map(l => l.moyenne_eleve);
+    const G = lignesNotes.filter(l => l.genre_eleve === 'G' && l.moyenne_eleve != null).map(l => l.moyenne_eleve);
+    if (!F.length && !G.length) return '';
+    const bins = Array.from({ length: 10 }, (_, i) => i * 2);
+    const part = (v, b) => v.length ? v.filter(x => x >= b && (b === 18 ? x <= 20 : x < b + 2)).length / v.length : 0;
+    const maxP = Math.max(...bins.flatMap(b => [part(F, b), part(G, b)]), 0.01);
+    const L = 560, H = 180, bw = (L - 40) / 10;
+    let s = `<svg viewBox="0 0 ${L} ${H + 30}" class="graphe" role="img" aria-label="Répartition des moyennes">`;
+    bins.forEach((b, i) => {
+      const x0 = 30 + i * bw, hf = H * part(F, b) / maxP, hg = H * part(G, b) / maxP;
+      s += `<rect x="${x0 + 3}" y="${H - hf}" width="${bw / 2 - 4}" height="${hf}" class="pt-f"><title>Filles ${b}–${b + 2} : ${Math.round(100 * part(F, b))} %</title></rect>
+        <rect x="${x0 + bw / 2 + 1}" y="${H - hg}" width="${bw / 2 - 4}" height="${hg}" class="pt-g"><title>Garçons ${b}–${b + 2} : ${Math.round(100 * part(G, b))} %</title></rect>
+        <text x="${x0 + bw / 2}" y="${H + 16}" class="axe">${b}–${b + 2}</text>`;
+    });
+    return s + `</svg><p class="legende"><span class="pastille pt-f"></span> filles (${F.length} notes) <span class="pastille pt-g"></span> garçons (${G.length} notes) — en % des notes de chaque groupe</p>`;
+  }
+
+  function tableComparaison(res, titreCle, unite, ajout) {
+    if (!res.length) return '<p class="petit">Aucune donnée.</p>';
+    return `<div class="defile"><table><thead><tr><th>${titreCle}</th>${ajout ? `<th>${ajout.titre}</th>` : ''}<th>Filles (n)</th><th>Moy. filles</th><th>Garçons (n)</th><th>Moy. garçons</th><th>Écart F − G</th><th>Taille d'effet d</th><th>p (Welch)</th><th>Lecture</th></tr></thead><tbody>` +
+      res.map(r => `<tr class="${r.fiable ? '' : 'pale'}"><td>${esc(r.cle)}</td>${ajout ? `<td>${esc(ajout.val(r))}</td>` : ''}<td>${r.nF}</td><td>${fmt(r.moyF)}</td><td>${r.nG}</td><td>${fmt(r.moyG)}</td><td><strong>${signe(r.ecart)}</strong>${unite}</td><td>${fmt(r.d)}</td><td>${r.p == null ? '—' : r.p < 0.001 ? '&lt; 0,001' : fmt(r.p, 3)}</td><td class="petit">${lecture(r)}</td></tr>`).join('') + '</tbody></table></div>';
+  }
+
+  function lecture(r) {
+    if (!r.fiable) return 'effectif trop faible';
+    if (r.p == null) return '—';
+    const sens = r.ecart > 0 ? 'en faveur des filles' : 'en faveur des garçons';
+    const taille = Math.abs(r.d) >= 0.8 ? 'grand' : Math.abs(r.d) >= 0.5 ? 'moyen' : Math.abs(r.d) >= 0.2 ? 'petit' : 'négligeable';
+    return r.p < 0.05 ? `<strong>écart ${taille} ${sens}</strong>, peu probable par hasard` : `écart ${taille}, compatible avec le hasard`;
+  }
+
+  function rendreAnalyses(bs, P) {
+    const notes = M.tableauNotes(bs), eleves = M.tableauEleves(bs);
+    const nF = new Set(bs.filter(b => b.genre === 'F').map(b => b.eleve)).size, nG = new Set(bs.filter(b => b.genre === 'G').map(b => b.eleve)).size;
+    const nI = new Set(bs.filter(b => b.genre !== 'F' && b.genre !== 'G').map(b => b.eleve)).size;
+    const brut = P.mode === 'brut';
+    const val = brut ? l => l.moyenne_eleve : l => l.ecart_a_la_classe;
+    const unite = brut ? '' : ' pt';
+    const parMat = M.comparerFG(notes, l => l.matiere, val, P.effMin);
+    const parProf = M.comparerFG(notes, l => l.profs.split(',').filter(p => /^P\d+$/.test(p)), val, P.effMin);
+    const genresProfs = {};
+    for (const l of notes) l.profs.split(',').forEach((p, i) => { genresProfs[p] = (l.genres_profs.split(',')[i]) || '?'; });
+    const parComp = M.comparerFG(notes, l => l.matiere, l => l.position_competences, P.effMin);
+    const generale = M.comparerFG(eleves.map(e => ({ ...e, genre_eleve: e.genre })), () => 'Moyenne calculée (toutes matières)', e => e.moyenne_calculee, P.effMin);
+    const periodes = [...new Set(bs.map(b => b.periode))];
+
+    let h = `<section><h3>Vue d'ensemble</h3>
+      <div class="chiffres"><div><b>${new Set(bs.map(b => b.eleve)).size}</b>élèves</div><div><b>${nF}</b>filles</div><div><b>${nG}</b>garçons</div>${nI ? `<div class="a-voir"><b>${nI}</b>genre inconnu</div>` : ''}<div><b>${bs.length}</b>bulletins</div><div><b>${notes.filter(l => l.appreciation).length}</b>appréciations</div><div><b>${new Set(notes.flatMap(l => l.profs.split(',')).filter(p => /^P/.test(p))).size}</b>professeurs</div></div>
+      ${periodes.length > 1 ? `<p class="alerte">Plusieurs périodes sont mélangées : un même élève compte une fois par période. Pour des comparaisons propres, choisissez une période dans les filtres.</p>` : ''}
+      ${nF < P.effMin || nG < P.effMin ? `<p class="alerte">Moins de ${P.effMin} filles ou garçons : les comparaisons ci-dessous ne permettent aucune conclusion. Chargez les bulletins d'une classe entière, ou de plusieurs classes.</p>` : ''}
+      </section>`;
+
+    h += `<section><h3>1. Notes : filles et garçons, matière par matière</h3>
+      <p class="aide">${brut ? 'Moyenne de l\'élève dans la matière.' : 'Écart entre la moyenne de l\'élève et la moyenne de sa classe dans la matière : cela neutralise les différences de difficulté entre classes et professeurs.'} « Écart F − G » positif : les filles ont plus en moyenne. La taille d'effet d (0,2 petit, 0,5 moyen, 0,8 grand) et p (probabilité d'un écart aussi grand par simple hasard) aident à juger ; un écart n'est jamais à lui seul la preuve d'une discrimination (niveau réel, orientation, effectifs…).</p>
+      ${tableComparaison(generale, 'Ensemble', unite)}
+      ${graphiqueEcarts(parMat, brut ? 0 : Math.min(-4, ...parMat.flatMap(r => [r.moyF, r.moyG]).filter(v => v != null)), brut ? 20 : Math.max(4, ...parMat.flatMap(r => [r.moyF, r.moyG]).filter(v => v != null)), unite)}
+      ${tableComparaison(parMat, 'Matière', unite)}
+      <h4>Répartition des moyennes par matière</h4>${histogramme(notes)}</section>`;
+
+    h += `<section><h3>2. Notes : par professeur</h3>
+      <p class="aide">Même comparaison, professeur par professeur (codes P). À lire avec prudence : un professeur a souvent peu d'élèves de chaque genre. L'objectif est d'ouvrir une discussion d'équipe, pas d'évaluer une personne.</p>
+      ${tableComparaison(parProf.sort((a, b) => +a.cle.slice(1) - +b.cle.slice(1)), 'Professeur', unite, { titre: 'Genre du prof.', val: r => ({ F: 'femme', H: 'homme' }[genresProfs[r.cle]] || '?') })}</section>`;
+
+    if (parComp.length) h += `<section><h3>3. Compétences (niveau de 1 à 4)</h3>
+      <p class="aide">Niveau moyen des compétences évaluées (1 : maîtrise insuffisante … 4 : très bonne maîtrise), lu sur la couleur des carrés du bulletin.</p>
+      ${tableComparaison(parComp, 'Matière', '')}</section>`;
+
+    // lexique
+    const lex = M.lexiqueParGenre(notes);
+    const tranches = [['toutes notes', null], ['moyenne < 10', l => l.moyenne_eleve != null && l.moyenne_eleve < 10], ['10 à 14', l => l.moyenne_eleve != null && l.moyenne_eleve >= 10 && l.moyenne_eleve < 14], ['14 et plus', l => l.moyenne_eleve != null && l.moyenne_eleve >= 14]];
+    const ligneLex = (titre, f, g, k) => `<tr><td>${titre}</td><td>${f && f.n ? pct(f[k], f.n) + ' %' : '—'}</td><td>${g && g.n ? pct(g[k], g.n) + ' %' : '—'}</td><td>${f && g && f.n && g.n ? signe(pct(f[k], f.n) - pct(g[k], g.n), 0) + ' pts' : '—'}</td></tr>`;
+    h += `<section><h3>4. Appréciations : les mots employés</h3>
+      <p class="aide">Part des appréciations qui contiennent au moins un mot de chaque famille (comptage de mots fixé à l'avance, sans IA). Les études sur les bulletins montrent souvent que l'on parle davantage d'effort et de sérieux pour les filles, de capacités et de comportement pour les garçons : ce tableau permet de le vérifier dans votre établissement. La liste des mots de chaque famille est dans le dictionnaire des données.</p>
+      <div class="defile"><table><thead><tr><th>Famille de mots</th><th>Filles</th><th>Garçons</th><th>Écart</th></tr></thead><tbody>
+      <tr><td>Nombre d'appréciations</td><td>${lex.F ? lex.F.n : 0}</td><td>${lex.G ? lex.G.n : 0}</td><td></td></tr>
+      <tr><td>Longueur moyenne (mots)</td><td>${lex.F ? fmt(lex.F.mots / lex.F.n, 1) : '—'}</td><td>${lex.G ? fmt(lex.G.mots / lex.G.n, 1) : '—'}</td><td></td></tr>
+      ${Object.entries(M.CATEGORIES).map(([k, c]) => ligneLex(c.titre, lex.F, lex.G, k)).join('')}
+      ${ligneLex('Tutoiement (« tu », « te »…)', lex.F, lex.G, 'tu')}
+      ${ligneLex('Prénom de l\'élève cité', lex.F, lex.G, 'prenom')}
+      </tbody></table></div>
+      <h4>À note égale ?</h4><p class="aide">Même calcul, par tranche de moyenne dans la matière : si l'écart persiste à note égale, il ne vient pas seulement du niveau.</p>
+      <div class="defile"><table><thead><tr><th>Tranche</th>${Object.values(M.CATEGORIES).map(c => `<th>${esc(c.titre)}<br><span class="petit">F / G</span></th>`).join('')}</tr></thead><tbody>
+      ${tranches.map(([t, f]) => { const x = M.lexiqueParGenre(notes, f); return `<tr><td>${t} <span class="petit">(${x.F ? x.F.n : 0} F, ${x.G ? x.G.n : 0} G)</span></td>${Object.keys(M.CATEGORIES).map(k => `<td>${x.F && x.F.n ? pct(x.F[k], x.F.n) : '—'} / ${x.G && x.G.n ? pct(x.G[k], x.G.n) : '—'} %</td>`).join('')}</tr>`; }).join('')}
+      </tbody></table></div>
+      <h4>Mots les plus fréquents</h4><div class="deux"><div><h5>Filles</h5><p class="mots">${M.motsFrequents(notes, 'F').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div><div><h5>Garçons</h5><p class="mots">${M.motsFrequents(notes, 'G').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div></div></section>`;
+
+    // mentions et orientation
+    const mentions = {};
+    for (const e of eleves) { const k = e.mention || '(aucune)'; mentions[k] = mentions[k] || { F: 0, G: 0, '?': 0 }; mentions[k][e.genre === 'F' || e.genre === 'G' ? e.genre : '?']++; }
+    const totF = eleves.filter(e => e.genre === 'F').length, totG = eleves.filter(e => e.genre === 'G').length;
+    h += `<section><h3>5. Mentions du conseil de classe</h3><div class="defile"><table><thead><tr><th>Mention</th><th>Filles</th><th>Garçons</th></tr></thead><tbody>` +
+      Object.entries(mentions).sort().map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v.F} (${pct(v.F, totF) ?? '—'} %)</td><td>${v.G} (${pct(v.G, totG) ?? '—'} %)</td></tr>`).join('') + '</tbody></table></div>';
+    const orient = eleves.filter(e => e.orientation);
+    if (orient.length) h += `<h4>Vœux et avis d'orientation</h4><div class="defile"><table><thead><tr><th>Élève</th><th>Genre</th><th>Période</th><th>Orientation</th></tr></thead><tbody>${orient.map(e => `<tr><td>${esc(e.eleve)}</td><td>${esc(e.genre)}</td><td>${esc(e.periode)}</td><td class="petit">${esc(e.orientation)}</td></tr>`).join('')}</tbody></table></div>`;
+    h += '</section>';
+
+    // difficulté
+    const diff = eleves.filter(e => (e.moyenne_calculee != null && e.moyenne_calculee < P.seuil) || e.nb_sous_10 >= P.nSous);
+    const baisses = [];
+    const parEleve = {};
+    for (const e of eleves) (parEleve[e.eleve + '|' + e.annee] = parEleve[e.eleve + '|' + e.annee] || []).push(e);
+    for (const l of Object.values(parEleve)) {
+      l.sort((a, b) => ORDRE_PERIODES(a.periode) - ORDRE_PERIODES(b.periode));
+      for (let i = 1; i < l.length; i++) if (l[i].moyenne_calculee != null && l[i - 1].moyenne_calculee != null && l[i - 1].moyenne_calculee - l[i].moyenne_calculee >= P.baisse)
+        baisses.push({ e: l[i], avant: l[i - 1] });
+    }
+    h += `<section><h3>6. Élèves à suivre</h3>
+      <p class="aide">Moyenne calculée (moyenne simple des matières, sans coefficient) sous ${fmt(P.seuil)}, ou au moins ${P.nSous} matières sous 10, ou baisse d'au moins ${fmt(P.baisse)} points d'une période à la suivante. Seuils réglables plus haut.</p>
+      <div class="defile"><table><thead><tr><th>Élève</th><th>Genre</th><th>Classe</th><th>Période</th><th>Moy. calculée</th><th>Matières &lt; 10</th><th>Absences (demi-j.)</th></tr></thead><tbody>
+      ${diff.map(e => `<tr><td>${esc(e.eleve)}</td><td>${esc(e.genre)}</td><td>${esc(e.classe)}</td><td>${esc(e.periode)}</td><td>${fmt(e.moyenne_calculee)}</td><td>${e.nb_sous_10}</td><td>${e.demi_journees_absence ?? '—'}</td></tr>`).join('') || '<tr><td colspan="7">Aucun élève sous ces seuils.</td></tr>'}
+      </tbody></table></div>
+      <h4>Baisses</h4><div class="defile"><table><thead><tr><th>Élève</th><th>Genre</th><th>Année</th><th>De</th><th>À</th><th>Variation</th></tr></thead><tbody>
+      ${baisses.map(({ e, avant }) => `<tr><td>${esc(e.eleve)}</td><td>${esc(e.genre)}</td><td>${esc(e.annee)}</td><td>${esc(avant.periode)} : ${fmt(avant.moyenne_calculee)}</td><td>${esc(e.periode)} : ${fmt(e.moyenne_calculee)}</td><td>${signe(e.moyenne_calculee - avant.moyenne_calculee)}</td></tr>`).join('') || '<tr><td colspan="6">Aucune baisse au-delà du seuil.</td></tr>'}
+      </tbody></table></div>
+      <p class="aide">Répartition par genre des élèves à suivre : ${diff.filter(e => e.genre === 'F').length} fille(s), ${diff.filter(e => e.genre === 'G').length} garçon(s).</p></section>`;
+    return h;
+  }
+
+  // ------------------------------------------------------------------ étape 5 : exports
+  function telecharger(nom, contenu, type) {
+    const blob = contenu instanceof Blob ? contenu : new Blob([contenu], { type: type || 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = nom;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  const horodatage = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
+
+  // Les bulletins eux-mêmes, pseudonymisés, présentés comme un bulletin (un par élève et période).
+  function vueBulletins(bs) {
+    const tri = [...bs].sort((a, b) => +a.eleve.slice(1) - +b.eleve.slice(1) || String(a.annee).localeCompare(b.annee) || ORDRE_PERIODES(a.periode) - ORDRE_PERIODES(b.periode));
+    const genre = g => ({ F: 'fille', G: 'garçon' }[g] || 'genre non renseigné');
+    return `<h2>Bulletins pseudonymisés</h2><p class="petit">${tri.length} bulletin(s). Codes : E = élève, P = professeur ; [NOM], [LIEU] : mots retirés à l'étape 3.</p>` +
+      tri.map(b => `<article class="bulletin"><h3>${esc(b.eleve)} <span class="petit">(${genre(b.genre)})</span> — ${esc(b.classe || '?')} — ${esc(b.periode || '?')} ${esc(b.annee || '')}</h3>
+        ${b.profsPrincipaux.length ? `<p class="petit">Professeur(s) principal(aux) : ${esc(b.profsPrincipaux.join(', '))}${b.effectif ? ` — ${b.effectif} élèves` : ''}</p>` : ''}
+        <div class="defile"><table><thead><tr><th>Matière</th><th>Prof.</th><th>Élève</th><th>Classe</th><th>Min – max</th><th>Niveau (1-4)</th><th>Appréciation</th></tr></thead><tbody>
+        ${b.matieres.map(m => `<tr><td>${esc(m.matiere)}${m.rang ? `<br><span class="petit">rang ${m.rang}${m.rangSur ? '/' + m.rangSur : ''}</span>` : ''}</td><td>${esc(m.profs.join(', '))}</td><td><strong>${m.moyEleve != null ? fmt(m.moyEleve) : esc(m.statut || '—')}</strong></td><td>${fmt(m.moyClasse)}</td><td>${m.min != null ? fmt(m.min) + ' – ' + fmt(m.max) : '—'}</td><td>${m.position != null ? fmt(m.position) : '—'}${m.competences.length ? `<details><summary class="petit">${m.competences.length} compétence(s)</summary><ul class="petit">${m.competences.map(c => `<li>${c.position != null ? fmt(c.position) : '—'} : ${esc(c.libelle)}</li>`).join('')}</ul></details>` : ''}</td><td>${esc(m.appreciation)}</td></tr>`).join('')}
+        </tbody></table></div>
+        ${b.avis ? `<p><strong>Avis du conseil :</strong> ${esc(b.avis)}</p>` : ''}
+        ${b.mention ? `<p><strong>Mention :</strong> ${esc(b.mention)}</p>` : ''}
+        ${b.orientation ? `<p><strong>Orientation :</strong> ${esc(b.orientation)}</p>` : ''}
+        ${b.absencesTexte ? `<p class="petit">${esc(b.absencesTexte)}</p>` : ''}</article>`).join('');
+  }
+
+  function dictionnaire() {
+    const col = (n, d) => `<tr><td><code>${n}</code></td><td>${d}</td></tr>`;
+    return `<h2>Dictionnaire des données</h2>
+<p>Codes : <b>E1, E2…</b> élèves ; <b>P1, P2…</b> professeurs (dans un ordre tiré au hasard, sans lien avec l'ordre alphabétique) ; <b>CNED</b> est laissé tel quel. Genre élève : F fille, G garçon, ? inconnu. Genre professeur : F femme, H homme. Dans les textes, un nom remplacé apparaît sous la forme E3, P7, [NOM] ou [LIEU]. Nombres avec virgule décimale ; séparateur de colonnes « ; » (s'ouvre directement dans Excel ou LibreOffice).</p>
+<h3>notes.csv — une ligne par élève, matière et période</h3><table>${[
+      ['eleve', 'code de l\'élève'], ['genre_eleve', 'F / G / ?'], ['classe', 'classe (ex. 203)'], ['annee', 'année scolaire'], ['periode', 'T1, T2, T3 (trimestres) ou S1, S2 (semestres)'],
+      ['section', 'regroupement du bulletin (tronc commun, spécialités, pôle…)'], ['matiere', 'matière telle qu\'écrite sur le bulletin'], ['profs', 'code(s) du ou des professeurs'], ['genres_profs', 'F / H, dans le même ordre'],
+      ['rang, rang_sur', 'rang de l\'élève dans la matière, s\'il est imprimé'], ['moyenne_eleve', 'moyenne de l\'élève sur 20'], ['statut', 'Disp (dispensé), Abs (absent), N.Not (non noté)…'],
+      ['moyenne_classe, moyenne_min, moyenne_max', 'moyenne de la classe, plus basse et plus haute'], ['ecart_a_la_classe', 'moyenne_eleve − moyenne_classe'],
+      ['position_competences', 'niveau moyen des compétences, de 1 (maîtrise insuffisante) à 4 (très bonne maîtrise)'], ['nb_competences', 'nombre de compétences évaluées'],
+      ['appreciation', 'appréciation du professeur, noms remplacés'], ['nb_mots', 'nombre de mots de l\'appréciation'], ['cite_prenom', '1 si le prénom de l\'élève figurait dans l\'appréciation'],
+      ['tutoiement, vouvoiement', '1 si l\'appréciation tutoie (« tu », « te ») / vouvoie l\'élève'],
+      ...Object.entries(M.CATEGORIES).map(([k, c]) => ['mots_' + k, `nombre de mots de la famille « ${c.titre} » : ${c.racines.join(', ')}…`]),
+    ].map(([a, b]) => col(a, esc(b))).join('')}</table>
+<h3>eleves.csv — une ligne par élève et période</h3><table>${[
+      ['moyenne_generale_bulletin', 'moyenne générale imprimée sur le bulletin (si présente)'], ['moyenne_calculee', 'moyenne simple des moyennes de matières (sans coefficient)'],
+      ['nb_matieres, nb_matieres_notees, nb_sous_10', 'nombre de matières, de matières notées, de matières sous 10'], ['position_moyenne', 'niveau moyen des compétences (1 à 4)'],
+      ['demi_journees_absence, non_justifiees, retards', 'vie scolaire, si imprimée'], ['mention', 'félicitations, compliments, encouragements, avertissement…'],
+      ['orientation', 'vœux et avis d\'orientation'], ['avis_conseil', 'avis de l\'équipe pédagogique / appréciation globale'], ['avis_cite_prenom', '1 si le prénom figurait dans l\'avis'],
+    ].map(([a, b]) => col(a, esc(b))).join('')}</table>
+<h3>competences.csv — une ligne par compétence évaluée</h3><table>${[['competence', 'libellé de la compétence'], ['position', 'niveau de 1 à 4 (moyenne si plusieurs évaluations)']].map(([a, b]) => col(a, esc(b))).join('')}</table>
+<h3>donnees.json</h3><p>Toutes les données pseudonymisées, structurées par bulletin (pour un traitement informatique).</p>`;
+  }
+
+  const CSS_RAPPORT = () => document.getElementById('css-rapport').textContent;
+  function pageAutonome(titre, corps) {
+    return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titre)}</title><style>${CSS_RAPPORT()}</style></head><body><main>${corps}</main></body></html>`;
+  }
+
+  function fichiersExport() {
+    const bs = etat.res.bulletins;
+    const P = lireParams();
+    const date = new Date().toLocaleDateString('fr-FR');
+    const rapport = pageAutonome('Rapport — bulletins pseudonymisés', `<h1>Analyse des bulletins pseudonymisés</h1>
+      <p class="petit">Rapport produit le ${date} par l'appli « Bulletins anonymes » (sans IA, sur l'ordinateur de l'utilisateur). Aucun nom réel ne figure dans ce document. Filtres : ${esc($('#f-annee').value || 'toutes années')}, ${esc($('#f-periode').value || 'toutes périodes')}, ${esc($('#f-classe').value || 'toutes classes')} ; notes ${P.mode === 'brut' ? 'brutes' : 'en écart à la moyenne de classe'}.</p>
+      ${rendreAnalyses(filtrees(), P)}<hr>${dictionnaire()}`);
+    return [
+      { nom: 'notes.csv', texte: M.versCsv(M.tableauNotes(bs)) },
+      { nom: 'eleves.csv', texte: M.versCsv(M.tableauEleves(bs)) },
+      { nom: 'competences.csv', texte: M.versCsv(M.tableauCompetences(bs)) },
+      { nom: 'donnees.json', texte: JSON.stringify({ produit_le: date, outil: 'Bulletins anonymes (sans IA)', bulletins: bs }, null, 1) },
+      { nom: 'rapport.html', texte: rapport },
+      { nom: 'dictionnaire.html', texte: pageAutonome('Dictionnaire des données', dictionnaire()) },
+      { nom: 'bulletins-pseudonymises.html', texte: pageAutonome('Bulletins pseudonymisés', vueBulletins(bs)) },
+      { nom: 'LISEZMOI.txt', texte: `Données de bulletins scolaires PSEUDONYMISÉES (${date}).\r\nÉlèves : E1, E2… ; professeurs : P1, P2… La table de correspondance n'est PAS dans cette archive.\r\nCe sont encore des données personnelles au sens du RGPD (réidentification possible par recoupement) :\r\nne les diffusez qu'aux personnes concernées par l'analyse, et seulement pour la finalité prévue.\r\nCommencez par rapport.html ; le sens de chaque colonne est dans dictionnaire.html.\r\n` },
+    ];
+  }
+
+  function exportPossible() {
+    if (etat.res.fuites.length) { alert('Export bloqué : des noms réels restent dans les données (voir étape 3).'); return false; }
+    if (etat.res.suspects.length) return confirm(`${etat.res.suspects.length} mot(s) suspect(s) n'ont pas été examinés à l'étape 3. Exporter quand même ?`);
+    return true;
+  }
+
+  // ------------------------------------------------------------------ table de correspondance
+  async function importerTable(f) {
+    try {
+      const t = JSON.parse(await f.text());
+      if (!t.eleves || !t.profs) throw new Error('ce fichier n\'est pas une table de correspondance');
+      etat.table = t;
+      $('#info-table').textContent = `Table importée : ${Object.keys(t.eleves).length} élève(s), ${Object.keys(t.profs).length} professeur(s). Les mêmes codes seront réutilisés.`;
+      if (etat.bruts.length) recalculerTout();
+    } catch (e) { alert('Table non lue : ' + e.message); }
+  }
+
+  // ------------------------------------------------------------------ branchements
+  const zone = $('#depot');
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('survol'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('survol'));
+  zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('survol'); ajouterFichiers(e.dataTransfer.files); });
+  $('#choix').addEventListener('change', e => { ajouterFichiers(e.target.files); e.target.value = ''; });
+  $('#choix-table').addEventListener('change', e => { if (e.target.files[0]) importerTable(e.target.files[0]); e.target.value = ''; });
+  $('#vider').onclick = () => { if (confirm('Tout effacer de cette page (bulletins, codes, décisions) ?')) location.reload(); };
+  document.querySelectorAll('.param').forEach(i => i.addEventListener('change', afficherAnalyses));
+  $('#exp-zip').onclick = () => { if (exportPossible()) telecharger(`bulletins-pseudonymises-${horodatage()}.zip`, M.zip(fichiersExport())); };
+  $('#exp-rapport').onclick = () => { if (exportPossible()) { const f = fichiersExport().find(x => x.nom === 'rapport.html'); telecharger(`rapport-${horodatage()}.html`, f.texte, 'text/html;charset=utf-8'); } };
+  $('#exp-notes').onclick = () => { if (exportPossible()) telecharger(`notes-${horodatage()}.csv`, M.versCsv(M.tableauNotes(etat.res.bulletins)), 'text/csv;charset=utf-8'); };
+  $('#exp-table').onclick = () => telecharger(`TABLE-CORRESPONDANCE-CONFIDENTIEL-${horodatage()}.json`, JSON.stringify(etat.table, null, 1), 'application/json');
+  $('#voir-bulletins').onclick = () => { const d = $('#vue-bulletins'); d.hidden = !d.hidden; if (!d.hidden) d.innerHTML = vueBulletins(etat.res.bulletins); };
+  $('#voir-dico').onclick = () => { const d = $('#dico'); d.hidden = !d.hidden; if (!d.hidden) d.innerHTML = dictionnaire(); };
+})();
