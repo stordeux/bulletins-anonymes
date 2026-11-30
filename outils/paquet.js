@@ -9,6 +9,7 @@ const crlf = t => t.replace(/\r?\n/g, '\r\n');   // les .cmd et .txt Windows veu
 const fichiers = [
   ['bulletins.html', 'bulletins.html', false],
   ['LISEZMOI.html', 'LISEZMOI.html', false],
+  ['LICENCE.txt', 'LICENCE.txt', true],
   ['LICENCES.txt', 'installeur/LICENCES.txt', true],
   ['installer.cmd', 'installeur/installer.cmd', true],
   ['desinstaller.cmd', 'installeur/desinstaller.cmd', true],

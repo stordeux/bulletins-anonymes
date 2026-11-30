@@ -19,7 +19,7 @@ if not exist "%SRC%bulletins.html" (
 echo Installation de « Bulletins anonymes » dans :
 echo   %BA_RACINE%
 if not exist "%BA_RACINE%" mkdir "%BA_RACINE%"
-for %%F in (bulletins.html LISEZMOI.html LICENCES.txt desinstaller.cmd) do (
+for %%F in (bulletins.html LISEZMOI.html LICENCE.txt LICENCES.txt desinstaller.cmd) do (
   if exist "%SRC%%%F" copy /y "%SRC%%%F" "%BA_RACINE%\" >nul
 )
 
