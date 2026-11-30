@@ -7,6 +7,9 @@ Une classe fictive de 24 élèves (12 filles, 12 garçons), deux trimestres :
 - des prénoms mixtes (Camille, Dominique), dont le genre doit venir des accords du texte ;
 - des prénoms cités dans les appréciations, parfois sans accent ou mal orthographiés ;
 - un frère ou une sœur cité(e) qui n'est pas dans la classe (doit être signalé) ;
+- des accords seuls (« sérieuse » / « sérieux », « impliquée » / « impliqué ») employés de la même
+  façon pour tous : ils ne doivent PAS ressortir comme spécificités quand masculin et féminin sont regroupés ;
+- au T2, un autre en-tête : classe collée à l'effectif (« 2NDE 3 (24 élèves) »), année sans libellé ;
 - un biais VOLONTAIRE : en mathématiques (prof P « M. BOUCHÉ »), les filles ont environ
   2 points de moins et des appréciations « effort » ; les garçons des appréciations « capacités ».
 
@@ -57,7 +60,7 @@ def appreciation(nom, prenom, genre, mat, note, rnd):
     p = rnd.choice([prenom, prenom, prenom.replace("é", "e").replace("ë", "e").replace("ï", "i").replace("è", "e"), prenom])
     if mat == "MATHEMATIQUES":  # biais volontaire
         if genre == "F":
-            return rnd.choice([f"{p} est une élève sérieuse et travailleuse. Des efforts réguliers, il faut persévérer.",
+            return rnd.choice([f"{p} est une élève travailleuse. Des efforts réguliers, il faut persévérer.",
                                f"Élève appliquée et consciencieuse. {p} doit continuer ses efforts et soigner son travail."])
         return rnd.choice([f"{p} est un élève brillant, de réelles capacités. Attention aux bavardages en classe.",
                            f"De grandes facilités et un vrai potentiel. {p} est parfois agité et dissipé."])
@@ -86,9 +89,13 @@ def bulletin(eleve, trimestre, notes, classe_stats, rnd, format_college):
     T(291.8, 779.7, 10, f"{nom} {prenom}", True)
     T(291.8, 770.1, 7.9, f"{'Née' if genre == 'F' else 'Né'} le 0{rnd.randint(1, 9)}/0{rnd.randint(1, 9)}/2010")
     T(291.8, 760.5, 7.9, f"INE : 0{rnd.randint(10**9, 10**10 - 1)}AB")
-    T(28.3, 726.8, 7.9, "Année scolaire : 2025/2026")
-    T(291.8, 743.2, 10, "2NDE 3", True)
-    T(323.5, 743.9, 7.9, f"({len(ELEVES)} élèves)")
+    if format_college:   # autre en-tête : classe et effectif d'un seul tenant, année sans libellé
+        T(28.3, 726.8, 7.9, "2025-2026")
+        T(291.8, 743.2, 10, f"2NDE 3 ({len(ELEVES)} élèves)", True)
+    else:
+        T(28.3, 726.8, 7.9, "Année scolaire : 2025/2026")
+        T(291.8, 743.2, 10, "2NDE 3", True)
+        T(323.5, 743.9, 7.9, f"({len(ELEVES)} élèves)")
     T(291.8, 733.6, 7.9, f"Professeur(e) principal(e) : {PP}")
     if format_college:
         hy = 700.9

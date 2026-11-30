@@ -168,7 +168,14 @@ async function piloteWebkit() {
 
     // 5d. lexicométrie : spécificités, concordancier, familles modifiables
     const spec = await p.eval("const t = [...document.querySelectorAll('#analyses h5')]; const f = t.find(h => h.innerText.startsWith('Plus employés pour les filles')), g = t.find(h => h.innerText.startsWith('Plus employés pour les garçons')); const mots = h => h ? [...h.parentElement.querySelectorAll('button.lien-mot')].map(b => b.innerText) : []; return { F: mots(f), G: mots(g) }");
-    verifier('5d. Spécificités : « sérieuse » côté filles, « brillant » côté garçons (biais placé exprès)', spec.F.some(m => /^sérieuse|travailleuse|appliquée/.test(m)) && spec.G.some(m => /^brillant|capacités|facilités|agité/.test(m)), 'F : ' + spec.F.slice(0, 6).join(', ') + ' | G : ' + spec.G.slice(0, 6).join(', '));
+    verifier('5d. Spécificités : biais placé exprès retrouvé (« brillant », « capacités », « facilités » côté garçons ; « travailleuse », « efforts » côté filles)',
+      spec.G.some(m => /^(brillant|capacités|facilités)/.test(m)) && spec.F.some(m => /^(travailleu|efforts|persévérer|consciencieu)/.test(m)), 'F : ' + spec.F.slice(0, 6).join(', ') + ' | G : ' + spec.G.slice(0, 6).join(', '));
+    verifier('5d2. Accords regroupés : « sérieux·se » et « impliqué·e » ne sont pas des spécificités (option cochée par défaut)',
+      await p.eval("return document.querySelector('#regrouper-accords').checked") && ![...spec.F, ...spec.G].some(m => /^(sérieu|impliqu)/.test(m)), 'F : ' + spec.F.join(', ') + ' | G : ' + spec.G.join(', '));
+    await p.eval("const c = document.querySelector('#regrouper-accords'); c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); return 1"); await pause(400);
+    const spec2 = await p.eval("const t = [...document.querySelectorAll('#analyses h5')]; const f = t.find(h => h.innerText.startsWith('Plus employés pour les filles')), g = t.find(h => h.innerText.startsWith('Plus employés pour les garçons')); const mots = h => h ? [...h.parentElement.querySelectorAll('button.lien-mot')].map(b => b.innerText) : []; return { F: mots(f), G: mots(g) }");
+    verifier('5d3. Option décochée : l\'accord seul ressort (« sérieuse » côté filles, « sérieux » côté garçons)', spec2.F.includes('sérieuse') && spec2.G.includes('sérieux'), 'F : ' + spec2.F.slice(0, 6).join(', ') + ' | G : ' + spec2.G.slice(0, 6).join(', '));
+    await p.eval("const c = document.querySelector('#regrouper-accords'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); return 1"); await pause(400);
     await p.eval("const b = [...document.querySelectorAll('button.lien-mot')].find(b => b.innerText === 'brillant') || document.querySelector('button.lien-mot'); b.click(); return 1"); await pause(400);
     const conc = await p.eval("const l = [...document.querySelectorAll('#analyses td.conc mark')]; const g = [...document.querySelectorAll('#analyses td.conc')].map(td => td.parentElement.cells[1].innerText); return { n: l.length, genres: [...new Set(g)], mot: document.querySelector('#conc-mot').value }");
     verifier('5e. Concordancier : clic sur un mot, phrases affichées avec le mot surligné', conc.n > 0 && !!conc.mot, `« ${conc.mot} » : ${conc.n} occurrences, genres ${conc.genres.join('/')}`);
@@ -210,6 +217,8 @@ async function piloteWebkit() {
     const eleves2 = await p.eval("return [...document.querySelectorAll('#table-eleves tbody tr')].map(r => ({ code: r.cells[0].innerText, nom: r.cells[1].innerText }))");
     const differents = eleves.filter(e => (eleves2.find(x => x.nom === e.nom) || {}).code !== e.code);
     verifier('8c. T2 (autre mise en page) : mêmes codes qu\'au T1 pour les 24 élèves', eleves2.length === 24 && !differents.length, differents.map(e => e.nom).join(', '));
+    const entete2 = await p.eval("return { lignes: [...document.querySelectorAll('#resume-lecture tbody tr')].map(r => r.cells[1].textContent + '|' + r.cells[2].textContent), alerte: /En-tête mal lu/.test(document.querySelector('#resume-lecture').innerText) }");
+    verifier('8e. T2 (classe collée à l\'effectif, année sans libellé) : classe et année lues', entete2.lignes.length === 24 && entete2.lignes.every(x => x === '2NDE 3|2025-2026') && !entete2.alerte, [...new Set(entete2.lignes)].join(', ') + (entete2.alerte ? ' ; alerte affichée' : ''));
     verifier('8d. Décisions de l\'étape 3 reprises (pas de nouveau mot suspect)', await p.eval("return /Plus aucun mot suspect/.test(document.querySelector('#suspects').innerText)"));
 
     // 10. signalement d'un problème : rapport et e-mail préparé, sans aucun nom

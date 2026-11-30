@@ -81,4 +81,34 @@ test('familles de mots modifiables puis liste par défaut', () => {
   assert(M.estListeParDefaut() && M.analyseTexte('élève sérieuse').effort === 1);
 });
 
+test('accords : masculin, féminin et pluriel regroupés seulement si le masculin est présent', () => {
+  const b = M.regrouperAccords(new Set(['sérieuse', 'sérieux', 'sérieuses', 'investies', 'investi', 'partie', 'moyenne', 'moyen', 'impliquée', 'impliqués']));
+  assert.equal(b.get('sérieuse'), 'sérieux'); assert.equal(b.get('sérieuses'), 'sérieux'); assert.equal(b.get('sérieux'), 'sérieux');
+  assert.equal(b.get('investies'), 'investi');
+  assert.equal(b.get('partie'), 'partie');                  // « parti » absent : pas de regroupement
+  assert.equal(b.get('moyenne'), 'moyenne');                // la moyenne n'est pas le féminin de moyen
+  assert.equal(b.get('impliquée'), b.get('impliqués'));     // « impliqués » atteste le masculin
+  const l = [];
+  for (let i = 0; i < 40; i++) l.push({ genre_eleve: 'F', appreciation: 'Élève sérieuse. Une partie du travail est faite.' });
+  for (let i = 0; i < 40; i++) l.push({ genre_eleve: 'G', appreciation: 'Élève sérieux et brillant.' });
+  const r = M.specificites(l);
+  assert(![...r.F, ...r.G].some(x => /^sérieu/.test(x.mot)), 'sérieux·se ne doit pas être une spécificité');
+  assert(r.F.some(x => x.mot === 'partie') && r.G.some(x => x.mot === 'brillant'));
+  const s = M.specificites(l, { regrouper: false });
+  assert(s.F.some(x => x.mot === 'sérieuse') && s.G.some(x => x.mot === 'sérieux'));
+  const c = M.concordance(l, 'sérieux·se');
+  assert.equal(c.length, 80); assert.deepEqual([...new Set(c.map(x => x.mot))].sort(), ['sérieuse', 'sérieux']);
+});
+
+test('en-tête : classe et année lues ailleurs que sous le nom ; forme sans nom pour les signalements', () => {
+  const E = (s, x, y) => ({ s, x, y, w: 30, h: 8 });
+  const base = [E('Bulletin du 1er Trimestre', 291, 799), E('DUPONT Jean', 291, 779), E('Né le 01/02/2010', 291, 770), E('INE : 0123456789AB', 291, 760), E('Matières', 69, 700)];
+  let b = M.lirePage([...base, E('3EME A (30 élèves)', 291, 743), E('2025/2026', 28, 726)]);
+  assert.equal(b.classe, '3EME A'); assert.equal(b.annee, '2025-2026'); assert.equal(b.effectif, 30);
+  b = M.lirePage([...base, E('Classe : 4E2', 400, 743)]);
+  assert.equal(b.classe, '4E2'); assert.equal(b.annee, null);
+  const forme = b.diagnostic.enTete.join(' ');
+  assert(!/DUPONT|Jean|0123456789|2010/.test(forme), forme);
+});
+
 console.log(n, 'tests réussis');

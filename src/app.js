@@ -56,6 +56,12 @@
     if (etat.erreurs.length) l.push('', 'Fichiers illisibles :', ...etat.erreurs.map(e => '  - ' + e));
     const pb = bs.filter(b => b.alertes.length || !b.matieres.length);
     if (pb.length) l.push('', 'Bulletins avec alertes :', ...pb.map(b => `  - ${b.fichier} : ${b.alertes.join(' ')} | période ${b.periode || '?'} | ${b.matieres.length} matières, ${b.matieres.filter(m => m.moyEleve != null).length} notes, ${b.matieres.filter(m => m.appreciation).length} appréciations | en-têtes : ${(b.diagnostic?.entetes || []).join(' ; ')}`));
+    const lus = bs.filter(b => b.eleve), sansC = lus.filter(b => !b.classe), sansA = lus.filter(b => !b.annee);
+    if (sansC.length || sansA.length) {
+      const ex = sansC[0] || sansA[0];
+      l.push('', `En-tête : classe non lue sur ${sansC.length}/${lus.length}, année non lue sur ${sansA.length}/${lus.length}.`,
+        'Forme de l\'en-tête d\'un de ces bulletins (lettres → A/a, chiffres → 9, texte@x,y) :', ...(ex.diagnostic?.enTete || []).map(s => '  ' + s));
+    }
     // une mise en page par type d'en-têtes rencontré (utile pour adapter la lecture)
     const formats = new Map();
     for (const b of bs) {
@@ -164,7 +170,9 @@
       (etat.fusions ? `, dont ${etat.fusions} fusion(s) (même élève et même période dans plusieurs fichiers : notes + compétences, ou doublon)` : '') + '.</p>';
     if (etat.erreurs.length) h += `<div class="alerte"><strong>Fichiers illisibles :</strong><ul>${etat.erreurs.map(e => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
     if (alertes.length) h += `<div class="alerte"><strong>À vérifier :</strong><ul>${alertes.map(b => `<li>${esc(b.fichier)} : ${esc(b.alertes.join(' '))}</li>`).join('')}</ul></div>`;
-    if (alertes.length || etat.erreurs.length) h += `<p>Un bulletin est mal lu ? <button class="signaler">Signaler le problème</button></p>`;
+    const sansClasse = ok.filter(b => !b.classe).length, sansAnnee = ok.filter(b => !b.annee).length;
+    if (sansClasse || sansAnnee) h += `<div class="alerte"><strong>En-tête mal lu :</strong> ${[sansClasse ? `classe non lue sur ${sansClasse} bulletin(s)` : '', sansAnnee ? `année scolaire non lue sur ${sansAnnee} bulletin(s)` : ''].filter(Boolean).join(' ; ')} (sur ${ok.length}). Les filtres par classe et par année, et la colonne « Classe » des élèves à suivre, seront incomplets. Les notes et les appréciations sont lues normalement. Signaler le problème aide à adapter la lecture à cette mise en page.</div>`;
+    if (alertes.length || etat.erreurs.length || sansClasse || sansAnnee) h += `<p>Un bulletin est mal lu ? <button class="signaler">Signaler le problème</button></p>`;
     h += `<details><summary>Détail des bulletins lus (codes seulement)</summary><div class="defile"><table><thead><tr><th>Code</th><th>Classe</th><th>Année</th><th>Période</th><th>Matières</th><th>Notes</th><th>Niveaux de compétences</th><th>Appréciations</th><th>Avis du conseil</th></tr></thead><tbody>` +
       etat.res.bulletins.map(b => `<tr><td>${esc(b.eleve)}</td><td>${esc(b.classe)}</td><td>${esc(b.annee)}</td><td>${esc(b.periode)}</td><td>${b.matieres.length}</td><td>${b.matieres.filter(m => m.moyEleve != null).length}</td><td>${b.matieres.filter(m => m.position != null).length}</td><td>${b.matieres.filter(m => m.appreciation).length}</td><td>${b.avis ? 'oui' : '—'}</td></tr>`).join('') +
       '</tbody></table></div></details>';
@@ -320,6 +328,7 @@
 
     let h = `<section><h3>Vue d'ensemble</h3>
       <div class="chiffres"><div><b>${new Set(bs.map(b => b.eleve)).size}</b>élèves</div><div><b>${nF}</b>filles</div><div><b>${nG}</b>garçons</div>${nI ? `<div class="a-voir"><b>${nI}</b>genre inconnu</div>` : ''}<div><b>${bs.length}</b>bulletins</div><div><b>${notes.filter(l => l.appreciation).length}</b>appréciations</div><div><b>${new Set(notes.flatMap(l => l.profs.split(',')).filter(p => /^P/.test(p))).size}</b>professeurs</div></div>
+      ${nI ? `<p class="alerte">${nI} élève(s) de genre inconnu : ${nI > 1 ? 'ils sont exclus' : 'il est exclu'} des comparaisons entre filles et garçons.${P.rapport ? '' : ' Indiquez le genre à l\'étape 2 (prénom absent de la liste INSEE et accords insuffisants dans les appréciations).'}</p>` : ''}
       ${periodes.length > 1 ? `<p class="alerte">Plusieurs périodes sont mélangées : un même élève compte une fois par période. Pour des comparaisons propres, choisissez une période dans les filtres.</p>` : ''}
       ${nF < P.effMin || nG < P.effMin ? `<p class="alerte">Moins de ${P.effMin} filles ou garçons : les comparaisons ci-dessous ne permettent aucune conclusion. Chargez les bulletins d'une classe entière, ou de plusieurs classes.</p>` : ''}
       </section>`;
@@ -369,18 +378,21 @@
       <h4>Mots les plus fréquents</h4><div class="deux"><div><h5>Filles</h5><p class="mots">${M.motsFrequents(notes, 'F').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div><div><h5>Garçons</h5><p class="mots">${M.motsFrequents(notes, 'G').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div></div>`;
 
     // spécificités : vocabulaire propre à chaque genre, sans liste fixée à l'avance
-    const spec = M.specificites(notes, { min: 3, seuil: 0.05 });
-    const ligneSpec = r => `<tr><td>${P.rapport ? esc(r.mot) : `<button class="lien-mot" data-mot="${esc(r.mot)}">${esc(r.mot)}</button>`}</td><td>${Math.round(100 * r.partF)} % <span class="petit">(${r.nF})</span></td><td>${Math.round(100 * r.partG)} % <span class="petit">(${r.nG})</span></td><td>${fmt(r.g2, 1)}</td><td>${r.p < 0.001 ? '&lt; 0,001' : fmt(r.p, 3)}</td></tr>`;
+    const regrouper = etat.regrouperAccords !== false;
+    const spec = M.specificites(notes, { min: 3, seuil: 0.05, regrouper });
+    const ligneSpec = r => `<tr><td>${P.rapport ? esc(r.mot) : `<button class="lien-mot" data-mot="${esc(r.mot)}" title="${esc(r.formes.join(', '))}">${esc(r.mot)}</button>`}${r.formes.length > 1 ? `<br><span class="petit">${esc(r.formes.join(', '))}</span>` : ''}</td><td>${Math.round(100 * r.partF)} % <span class="petit">(${r.nF})</span></td><td>${Math.round(100 * r.partG)} % <span class="petit">(${r.nG})</span></td><td>${fmt(r.g2, 1)}</td><td>${r.p < 0.001 ? '&lt; 0,001' : fmt(r.p, 3)}</td></tr>`;
     const tableSpec = (l, titre) => `<div><h5>${titre}</h5>${l.length ? `<div class="defile"><table><thead><tr><th>Mot</th><th>Appr. filles</th><th>Appr. garçons</th><th>G²</th><th>p</th></tr></thead><tbody>${l.map(ligneSpec).join('')}</tbody></table></div>` : '<p class="petit">Aucun mot significativement plus fréquent.</p>'}</div>`;
     h += `<h4>4b. Spécificités : le vocabulaire propre à chaque genre (sans liste a priori)</h4>
       <p class="aide">Tous les mots des appréciations sont examinés (hors mots outils : le, de, est…). Pour chacun, on compare la part des appréciations des filles et des garçons qui le contiennent, avec le test du rapport de vraisemblance G² (Dunning, 1993), méthode classique de la lexicométrie. Ne sont listés que les mots présents dans au moins 3 appréciations et dont l'écart est peu probable par hasard (p &lt; 0,05), du plus au moins marqué. Avec beaucoup de mots testés, quelques-uns sortent par hasard : vérifiez-les dans le concordancier${P.rapport ? '' : ' (cliquez sur un mot)'}.</p>
+      <p class="aide"><strong>Masculin et féminin ${regrouper ? 'regroupés' : 'comptés à part'}.</strong> Les professeurs accordent les adjectifs avec le genre de l'élève : « sérieuse » pour une fille, « sérieux » pour un garçon. Compter ces formes à part ne fait que retrouver le genre de l'élève et masque les vraies différences de vocabulaire. ${regrouper ? 'Les formes d\'un même mot (masculin, féminin, pluriel) sont donc comptées ensemble, sous la forme « sérieux·se » ou « investi·e » ; les formes regroupées sont indiquées sous le mot. Le regroupement suit des règles de terminaison (-euse/-eux, -ive/-if, -ée/-é…) et ne rattache une forme à une autre que si les deux figurent dans les appréciations.' : 'Ici chaque forme est comptée à part : les accords ressortent comme des spécificités sans être un choix de vocabulaire.'}</p>
+      ${P.rapport ? '' : `<p><label><input type="checkbox" id="regrouper-accords"${regrouper ? ' checked' : ''}> Regrouper masculin et féminin (recommandé)</label></p>`}
       ${spec.N.F && spec.N.G ? `<div class="deux">${tableSpec(spec.F, `Plus employés pour les filles (${spec.N.F} appréciations)`)}${tableSpec(spec.G, `Plus employés pour les garçons (${spec.N.G} appréciations)`)}</div>` : '<p class="petit">Il faut des appréciations de filles et de garçons.</p>'}`;
 
     // concordancier
     const conc = etat.motConcordance ? M.concordance(notes, etat.motConcordance) : [];
     const ligneConc = c => `<tr><td>${esc(c.eleve)}</td><td>${esc(c.genre)}</td><td class="petit">${esc(c.matiere)}<br>${esc(c.profs)} · ${esc(c.periode || '')}</td><td>${c.note != null ? fmt(c.note) : '—'}</td><td class="conc">…${esc(c.avant)}<mark>${esc(c.mot)}</mark>${esc(c.apres)}…</td></tr>`;
     h += `<h4>4c. Concordancier : un mot dans son contexte</h4>
-      ${P.rapport ? '' : `<p class="aide">Tapez un mot ou un début de mot (« sérieu », « bavard », « capacit ») pour voir toutes les phrases où il apparaît, avec le genre de l'élève et la note : c'est à vous de juger du sens (« pas sérieux » n'est pas « sérieux »).</p>
+      ${P.rapport ? '' : `<p class="aide">Tapez un mot ou un début de mot (« sérieu », « bavard », « capacit ») pour voir toutes les phrases où il apparaît (un mot regroupé comme « sérieux·se » cherche toutes ses formes), avec le genre de l'élève et la note : c'est à vous de juger du sens (« pas sérieux » n'est pas « sérieux »).</p>
       <p><input id="conc-mot" type="search" placeholder="mot ou début de mot" value="${esc(etat.motConcordance || '')}"> <button id="conc-chercher" class="principal">Chercher</button></p>`}
       ${etat.motConcordance ? `<p>${conc.length} occurrence(s) de « ${esc(etat.motConcordance)} » : ${conc.filter(c => c.genre === 'F').length} pour des filles, ${conc.filter(c => c.genre === 'G').length} pour des garçons.</p>
         ${conc.length ? `<div class="defile"><table><thead><tr><th>Élève</th><th>Genre</th><th>Matière, prof.</th><th>Note</th><th>Contexte</th></tr></thead><tbody>${conc.map(ligneConc).join('')}</tbody></table></div>` : ''}` : ''}
@@ -541,6 +553,7 @@
   });
   document.addEventListener('keydown', ev => { if (ev.target.id === 'conc-mot' && ev.key === 'Enter') chercherMot(ev.target.value); });
   document.addEventListener('change', async ev => {
+    if (ev.target.id === 'regrouper-accords') { etat.regrouperAccords = ev.target.checked; afficherAnalyses(); }
     if (ev.target.id === 'familles-charger' && ev.target.files[0]) appliquerFamilles(await ev.target.files[0].text());
   });
   function appliquerFamilles(texte) {

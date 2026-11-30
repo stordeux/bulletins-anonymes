@@ -146,6 +146,33 @@ const Moteur = (() => {
   }
 
   // ---------------------------------------------------------------- lecture d'une page
+  // Noms de classe usuels : 3A, 3EME A, 3ème 2, 4E2, 5°1, 6B, 2NDE 3, 1ERE G3, TLE 2, TERM S1…
+  const RE_CLASSE = /^(?:[3-6]\s*(?:[èe]me|EME|ÈME|e|E|°)?|2\s*(?:nde|NDE|de|DE)|1\s*(?:[èe]re|ERE|ÈRE|re|RE)|T(?:le|LE|erm|ERM)?)\s*[-\s]?\s*[A-Z0-9]{1,3}$|^(?:[3-6]\s*(?:[èe]me|EME|ÈME)|2\s*(?:nde|NDE)|1\s*(?:[èe]re|ERE|ÈRE)|T(?:le|LE|erm|ERM))$/u;
+  // Quand la classe n'est pas sous le nom : « Classe : 3A », texte avant « (30 élèves) », ou un nom
+  // de classe usuel n'importe où au-dessus du tableau.
+  function classeAilleurs(els, eff, nomEl) {
+    const propre = s => s.replace(/\s+/g, ' ').trim();
+    for (const e of els) { const m = /\bClasse\s*:\s*([\p{L}\p{N}][\p{L}\p{N} .°-]{0,14}?)\s*(?:\(|$)/u.exec(e.s); if (m) return propre(m[1]); }
+    if (eff) {
+      const avant = propre(eff.s.slice(0, eff.s.search(/\(\s*\d+\s*[ÉE]l[èe]ves?/i)));
+      if (avant && RE_CLASSE.test(avant)) return avant;
+      const voisin = els.filter(e => e !== eff && e !== nomEl && Math.abs(e.y - eff.y) < 3 && e.x < eff.x && eff.x - (e.x + (e.w || 0)) < 40 && RE_CLASSE.test(propre(e.s)))
+        .sort((p, q) => q.x - p.x)[0];
+      if (voisin) return propre(voisin.s);
+    }
+    const matH = els.find(e => /^Mati[èe]res?$/i.test(e.s));
+    const c = els.filter(e => e !== nomEl && (!matH || e.y > matH.y) && RE_CLASSE.test(propre(e.s)));
+    return c.length === 1 ? propre(c[0].s) : null;   // plusieurs candidats : on ne devine pas
+  }
+
+  // Forme de l'en-tête, pour les signalements : lettres remplacées par A ou a, chiffres par 9 (sauf
+  // l'année scolaire), mots usuels gardés. Aucun nom, aucune date de naissance, aucun INE ne passe.
+  const MOTS_ENTETE = new Set('annee scolaire classe classes eleve eleves bulletin bilan periodique du de des la le les trimestre semestre periode er eme e nde ere re tle term professeur professeure professeurs principal principale principaux e ne nee le ine college lycee'.split(' '));
+  function formeEnTete(s) {
+    return s.replace(/\s+/g, ' ').trim().slice(0, 80).replace(/(?<!\d)(20\d\d\s*[\/-]\s*20\d\d)(?!\d)|(\p{L}+)|(\d+)/gu, (x, an, mot, nb) =>
+      an ? an : mot ? (MOTS_ENTETE.has(sansAccents(mot).toLowerCase()) ? mot : (/\p{Lu}/u.test(mot[0]) ? 'A' : 'a')) : '9'.repeat(Math.min(nb.length, 2)));
+  }
+
   function lirePage(els) {
     const alertes = [];
     const b = { eleve: null, annee: null, periode: null, classe: null, effectif: null, profsPrincipaux: [],
@@ -157,6 +184,12 @@ const Moteur = (() => {
     if (titre) b.periode = periodeNormalisee(titre.s.replace(/^(Bulletin|Bilan p[ée]riodique)\s+(du|de|des)?\s*/i, ''));
     const an = els.find(e => /Ann[ée]e scolaire/i.test(e.s));
     if (an) { const m = /(\d{4})\s*[\/-]\s*(\d{4})/.exec(an.s); if (m) b.annee = `${m[1]}-${m[2]}`; }
+    if (!b.annee) {   // ailleurs dans la page : deux années qui se suivent (« 2025/2026 », « 2025-2026 »)
+      for (const e of els) {
+        const m = /(?<!\d)(20\d\d)\s*[\/-]\s*(20\d\d)(?!\d)/.exec(e.s);
+        if (m && +m[2] === +m[1] + 1) { b.annee = `${m[1]}-${m[2]}`; break; }
+      }
+    }
     const ne = els.find(e => /^N[ée]e?\s*(\(e\))?\s*le\b/i.test(e.s));
     let nomEl = null;
     if (ne) nomEl = els.filter(e => e !== ne && Math.abs(e.x - ne.x) < 4 && e.y > ne.y && e.y - ne.y < 25 && /\p{Lu}{2,}/u.test(e.s) && !/^(Bulletin|Bilan)/i.test(e.s))
@@ -171,6 +204,7 @@ const Moteur = (() => {
     }
     const eff = els.find(e => /\((\d+)\s*[ÉE]l[èe]ves?\)/i.test(e.s));
     if (eff) b.effectif = +/\((\d+)/.exec(eff.s)[1];
+    if (!b.classe) b.classe = classeAilleurs(els, eff, nomEl);
     const pp = els.find(e => /Professeur(s|\(e\))?\s+principa/i.test(e.s));
     if (pp) b.profsPrincipaux = pp.s.replace(/^.*?:\s*/, '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -184,6 +218,7 @@ const Moteur = (() => {
     // pour les signalements de problème : libellés des en-têtes (jamais de donnée d'élève)
     b.diagnostic = {
       titre: titre ? titre.s.replace(/\s+/g, ' ').slice(0, 60) : null,
+      enTete: els.filter(e => e.y > matH.y).sort((p, q) => q.y - p.y || p.x - q.x).slice(0, 30).map(e => `${formeEnTete(e.s)}@${Math.round(e.x)},${Math.round(e.y)}`),
       entetes: els.filter(e => Math.abs(e.y - matH.y) < 8 && e.x > matH.x).sort((p, q) => p.x - q.x).map(e => `${e.s.slice(0, 40)}@${Math.round(e.x)}`),
       colonnes: cols.map(c => c.type),
     };
@@ -816,15 +851,84 @@ const Moteur = (() => {
   // Pour chaque mot : part des appréciations des filles et des garçons qui le contiennent, et test
   // du rapport de vraisemblance G² (Dunning, 1993) sur le tableau 2×2 (contient / ne contient pas).
   // Renvoie les mots sur-employés pour chaque genre, du plus au moins marqué.
-  function specificites(lignesNotes, { min = 3, seuil = 0.05, max = 40 } = {}) {
+  // ---------------------------------------------------------------- accords (masculin, féminin, pluriel)
+  // Les professeurs accordent les adjectifs avec le genre de l'élève (« sérieuse », « sérieux ») :
+  // compter ces formes à part ne fait que retrouver le genre de l'élève. On regroupe donc les formes
+  // d'un même mot, par des règles de terminaison fixes, guidées par le corpus : une forme n'est
+  // rattachée à une autre que si cette autre forme est présente elle aussi (« partie » seul reste tel quel).
+  const FEMININ = [['euse', 'eux'], ['euse', 'eur'], ['ive', 'if'], ['ée', 'é'], ['ie', 'i'], ['ue', 'u'], ['ète', 'et'],
+    ['ette', 'et'], ['enne', 'en'], ['onne', 'on'], ['ère', 'er'], ['elle', 'el'], ['ale', 'al'], ['e', '']];
+  // paires qui ne sont pas le même mot (« la moyenne » n'est pas le féminin de « moyen »)
+  const PAS_ACCORD = new Set(['moyenne']);
+  const singuliers = w => {
+    const r = [];
+    if (w.length > 3 && /aux$/.test(w)) r.push(w.slice(0, -3) + 'al');
+    if (w.length > 3 && /[sx]$/.test(w)) r.push(w.slice(0, -1));
+    return r;
+  };
+  const masculins = w => PAS_ACCORD.has(w) ? [] : FEMININ.filter(([f]) => w.endsWith(f)).map(([f, m]) => w.slice(0, -f.length) + m).filter(m => m.length >= 3);
+  // formes : ensemble des mots du corpus -> Map forme -> forme de base (masculin singulier si présent)
+  // Une forme compte comme présente si elle figure dans le corpus, ou son pluriel (« impliqués » atteste
+  // « impliqué »). Les formes liées (pluriel -> singulier, féminin -> masculin présent) forment un groupe ;
+  // sa forme de base est le masculin singulier s'il y en a un, sinon la forme la plus courte du corpus.
+  function regrouperAccords(formesCorpus) {
+    const presentes = new Set(formesCorpus);
+    for (const w of formesCorpus) for (const s of singuliers(w)) presentes.add(s);
+    const parent = new Map();
+    const racine = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+    const unir = (a, b) => { for (const x of [a, b]) if (!parent.has(x)) parent.set(x, x); parent.set(racine(a), racine(b)); };
+    const masc = new Set();
+    for (const w of formesCorpus) {
+      if (!parent.has(w)) parent.set(w, w);
+      for (const s of singuliers(w)) unir(w, s);
+      for (const x of [w, ...singuliers(w)]) for (const m of masculins(x)) if (m !== x && presentes.has(m)) { unir(x, m); masc.add(m); }
+    }
+    const comps = new Map();
+    for (const x of parent.keys()) { const r = racine(x); (comps.get(r) || comps.set(r, []).get(r)).push(x); }
+    const plusCourte = l => l.sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[0];
+    const base = new Map();
+    for (const l of comps.values()) {
+      const reelles = l.filter(x => formesCorpus.has(x)), m = l.filter(x => masc.has(x));
+      const b = m.length ? plusCourte(m.filter(x => formesCorpus.has(x)).length ? m.filter(x => formesCorpus.has(x)) : m) : plusCourte(reelles);
+      for (const x of reelles) base.set(x, b);
+    }
+    return base;
+  }
+  // Libellé d'un groupe : « sérieux·se », « investi·e », « attentif·ve » ; « difficulté » s'il n'y a que des pluriels.
+  function libelleGroupe(b, membres) {
+    const fem = membres.filter(w => w !== b && !singuliers(w).includes(b) && !(w.endsWith('s') && w.slice(0, -1) === b));
+    if (!fem.length) return b;
+    const f = fem.map(w => (/s$/.test(w) && membres.includes(w.slice(0, -1))) ? w.slice(0, -1) : w).sort((x, y) => x.length - y.length)[0].replace(/s$/, '');
+    let i = 0;
+    while (i < b.length && i < f.length && b[i] === f[i]) i++;
+    return f.length > i ? `${b}·${f.slice(i)}` : b;
+  }
+  // Groupes de formes d'un corpus d'appréciations : Map forme -> { libelle, formes }
+  function groupesDeFormes(lignesNotes) {
+    const formes = new Set();
+    for (const l of lignesNotes) for (const w of motsDe(l.appreciation)) formes.add(w);
+    const base = regrouperAccords(formes), membres = new Map();
+    for (const [w, b] of base) (membres.get(b) || membres.set(b, []).get(b)).push(w);
+    const res = new Map();
+    for (const [b, ms] of membres) { const g = { libelle: libelleGroupe(b, ms), formes: ms.sort() }; for (const w of ms) res.set(w, g); }
+    return res;
+  }
+
+  function specificites(lignesNotes, { min = 3, seuil = 0.05, max = 40, regrouper = true } = {}) {
     const N = { F: 0, G: 0 }, c = new Map();
+    const groupes = regrouper ? groupesDeFormes(lignesNotes) : null;
     for (const l of lignesNotes) {
       if (!l.appreciation || (l.genre_eleve !== 'F' && l.genre_eleve !== 'G')) continue;
       N[l.genre_eleve]++;
-      for (const w of new Set(motsDe(l.appreciation))) {
+      const vus = new Set();
+      for (const w of motsDe(l.appreciation)) {
         if (w.length < 3 || OUTILS.has(w)) continue;
-        const e = c.get(w) || { mot: w, F: 0, G: 0 };
-        e[l.genre_eleve]++; c.set(w, e);
+        const g = groupes && groupes.get(w);
+        const k = g ? g.libelle : w;
+        if (vus.has(k)) continue;
+        vus.add(k);
+        const e = c.get(k) || { mot: k, formes: g ? g.formes : [w], F: 0, G: 0 };
+        e[l.genre_eleve]++; c.set(k, e);
       }
     }
     if (!N.F || !N.G) return { N, F: [], G: [] };
@@ -834,7 +938,7 @@ const Moteur = (() => {
       if (e.F + e.G < min) continue;
       const a = e.F, b = e.G, cc = N.F - a, d = N.G - b, n = N.F + N.G;
       const g2 = 2 * (xlx(a) + xlx(b) + xlx(cc) + xlx(d) + xlx(n) - xlx(a + b) - xlx(cc + d) - xlx(a + cc) - xlx(b + d));
-      res.push({ mot: e.mot, nF: a, nG: b, partF: a / N.F, partG: b / N.G, g2: arrondi(g2, 2), p: arrondi(pKhi2un(g2), 4) });
+      res.push({ mot: e.mot, formes: e.formes, nF: a, nG: b, partF: a / N.F, partG: b / N.G, g2: arrondi(g2, 2), p: arrondi(pKhi2un(g2), 4) });
     }
     const tri = (x, y) => y.g2 - x.g2;
     return {
@@ -848,14 +952,23 @@ const Moteur = (() => {
   // Toutes les appréciations où apparaît un mot (ou un début de mot : « sérieu » trouve
   // sérieux, sérieuse), sans tenir compte des accents ni des majuscules. Le texte est déjà
   // pseudonymisé. Renvoie le contexte découpé en [avant, mot, après] pour l'affichage.
+  // Un libellé de groupe (« sérieux·se », ou plusieurs formes séparées par « | ») cherche exactement
+  // toutes les formes du groupe (sérieux, sérieuse, sérieuses), et rien d'autre.
   function concordance(lignesNotes, motif, { max = 300 } = {}) {
-    const m = sansAccents(String(motif || '')).toLowerCase().trim();
-    if (m.length < 2) return [];
+    motif = String(motif || '').trim();
+    let formes = null;
+    if (motif.includes('·')) {
+      const g = [...groupesDeFormes(lignesNotes).values()].find(x => x.libelle === motif.toLowerCase());
+      formes = g ? g.formes : [motif.split('·')[0]];
+    } else if (motif.includes('|')) formes = motif.split('|').map(s => s.trim()).filter(Boolean);
+    const m = formes ? null : sansAccents(motif).toLowerCase();
+    if (m != null && m.length < 2) return [];
+    const corps = formes ? `(?:${formes.map(f => echapperRegex(sansAccents(f).toLowerCase())).sort((a, b) => b.length - a.length).join('|')})(?![a-z0-9-])` : null;
     const res = [];
     for (const l of lignesNotes) {
       const t = l.appreciation || '';
       const n = sansAccents(t).toLowerCase();   // même longueur que t : les positions se correspondent
-      const re = new RegExp(`(?<![a-z0-9])${echapperRegex(m)}[a-z-]*`, 'g');
+      const re = new RegExp(`(?<![a-z0-9])${corps || echapperRegex(m) + '[a-z-]*'}`, 'g');
       let x;
       while ((x = re.exec(n))) {
         res.push({ eleve: l.eleve, genre: l.genre_eleve, periode: l.periode, matiere: l.matiere, profs: l.profs, note: l.moyenne_eleve,
@@ -907,7 +1020,7 @@ const Moteur = (() => {
 
   return { elementsDepuisPdfjs, couleursCarres, lireDocument, lirePage, decouperNom, construireTable, pseudonymiser, verifierFuites,
     tableauNotes, tableauEleves, tableauCompetences, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
-    CATEGORIES, definirCategories, estListeParDefaut, specificites, concordance, motsDe, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
+    CATEGORIES, definirCategories, estListeParDefaut, specificites, concordance, regrouperAccords, groupesDeFormes, motsDe, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
 })();
 
 if (typeof module !== 'undefined') module.exports = Moteur;
