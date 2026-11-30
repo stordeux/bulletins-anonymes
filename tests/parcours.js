@@ -5,12 +5,13 @@
 const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const [nav, faux, sortie0] = process.argv.slice(2);
 const sortie = path.resolve(sortie0, nav);
-const EXE = {
+// Navigateur : variable NAV_EXE, sinon emplacement habituel (Windows ou Linux).
+const EXE = process.env.NAV_EXE || (process.platform === 'win32' ? {
   chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   firefox: 'C:/Program Files/Mozilla Firefox/firefox.exe',
-}[nav];
-const PAGE = 'file:///' + path.resolve(__dirname, '..', 'bulletins.html').replace(/\\/g, '/');
+} : { chrome: 'chromium', edge: 'microsoft-edge', firefox: 'firefox' })[nav];
+const PAGE = require('url').pathToFileURL(process.env.PAGE || path.resolve(__dirname, '..', 'bulletins.html')).href;
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const pdfs = d => fs.readdirSync(d).filter(f => f.endsWith('.pdf')).map(f => path.resolve(d, f));
 const resultats = [];
