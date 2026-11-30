@@ -31,7 +31,7 @@ Ouvrez le fichier `bulletins.html` de l'archive dans Firefox, Chrome ou Edge.
 3. **Vérifier les codes et le genre.** Le genre de l'élève est proposé d'après le prénom (statistiques publiques de l'INSEE) et les accords des appréciations ; à corriger si besoin.
 4. **Contrôler les textes.** Les noms sont remplacés partout, avec ou sans accent. L'appli montre ensuite les mots qui pourraient encore être des noms : prénom mal orthographié, frère ou sœur, lieu.
 5. **Lire les analyses** :
-   - notes des filles et des garçons, par matière et par professeur, en moyenne brute ou en écart à la moyenne de la classe ;
+   - notes des filles et des garçons, par matière et par professeur, en moyenne sur 20 (par défaut) ou en écart à la moyenne de la classe ;
    - niveaux de compétences ;
    - vocabulaire des appréciations (effort, capacités, comportement, participation…), y compris à note égale ;
    - mentions, orientation, élèves à suivre.

@@ -288,9 +288,9 @@
     return s + `</svg><p class="legende"><span class="pastille pt-f"></span> filles (${F.length} notes) <span class="pastille pt-g"></span> garçons (${G.length} notes) — en % des notes de chaque groupe</p>`;
   }
 
-  function tableComparaison(res, titreCle, unite, ajout) {
+  function tableComparaison(res, titreCle, unite, ajout, lib = 'Moyenne') {
     if (!res.length) return '<p class="petit">Aucune donnée.</p>';
-    return `<div class="defile"><table><thead><tr><th>${titreCle}</th>${ajout ? `<th>${ajout.titre}</th>` : ''}<th>Filles (n)</th><th>Moy. filles</th><th>Garçons (n)</th><th>Moy. garçons</th><th>Écart F − G</th><th>Taille d'effet d</th><th>p (Welch)</th><th>Lecture</th></tr></thead><tbody>` +
+    return `<div class="defile"><table><thead><tr><th>${titreCle}</th>${ajout ? `<th>${ajout.titre}</th>` : ''}<th>Filles (n)</th><th>${lib} filles</th><th>Garçons (n)</th><th>${lib} garçons</th><th>Écart F − G</th><th>Taille d'effet d</th><th>p (Welch)</th><th>Lecture</th></tr></thead><tbody>` +
       res.map(r => `<tr class="${r.fiable ? '' : 'pale'}"><td>${esc(r.cle)}</td>${ajout ? `<td>${esc(ajout.val(r))}</td>` : ''}<td>${r.nF}</td><td>${fmt(r.moyF)}</td><td>${r.nG}</td><td>${fmt(r.moyG)}</td><td><strong>${signe(r.ecart)}</strong>${unite}</td><td>${fmt(r.d)}</td><td>${r.p == null ? '—' : r.p < 0.001 ? '&lt; 0,001' : fmt(r.p, 3)}</td><td class="petit">${lecture(r)}</td></tr>`).join('') + '</tbody></table></div>';
   }
 
@@ -309,6 +309,7 @@
     const brut = P.mode === 'brut';
     const val = brut ? l => l.moyenne_eleve : l => l.ecart_a_la_classe;
     const unite = brut ? '' : ' pt';
+    const LIB = brut ? 'Moyenne (/20)' : 'Écart à la classe';
     const parMat = M.comparerFG(notes, l => l.matiere, val, P.effMin);
     const parProf = M.comparerFG(notes, l => l.profs.split(',').filter(p => /^P\d+$/.test(p)), val, P.effMin);
     const genresProfs = {};
@@ -325,18 +326,18 @@
 
     h += `<section><h3>1. Notes : filles et garçons, matière par matière</h3>
       <p class="aide">${brut ? 'Moyenne de l\'élève dans la matière.' : 'Écart entre la moyenne de l\'élève et la moyenne de sa classe dans la matière : cela neutralise les différences de difficulté entre classes et professeurs.'} « Écart F − G » positif : les filles ont plus en moyenne. La taille d'effet d (0,2 petit, 0,5 moyen, 0,8 grand) et p (probabilité d'un écart aussi grand par simple hasard) aident à juger ; un écart n'est jamais à lui seul la preuve d'une discrimination (niveau réel, orientation, effectifs…).</p>
-      ${tableComparaison(generale, 'Ensemble', unite)}
+      ${tableComparaison(generale, 'Ensemble', unite, null, LIB)}
       ${graphiqueEcarts(parMat, brut ? 0 : Math.min(-4, ...parMat.flatMap(r => [r.moyF, r.moyG]).filter(v => v != null)), brut ? 20 : Math.max(4, ...parMat.flatMap(r => [r.moyF, r.moyG]).filter(v => v != null)), unite)}
-      ${tableComparaison(parMat, 'Matière', unite)}
+      ${tableComparaison(parMat, 'Matière', unite, null, LIB)}
       <h4>Répartition des moyennes par matière</h4>${histogramme(notes)}</section>`;
 
     h += `<section><h3>2. Notes : par professeur</h3>
       <p class="aide">Même comparaison, professeur par professeur (codes P). À lire avec prudence : un professeur a souvent peu d'élèves de chaque genre. L'objectif est d'ouvrir une discussion d'équipe, pas d'évaluer une personne.</p>
-      ${tableComparaison(parProf.sort((a, b) => +a.cle.slice(1) - +b.cle.slice(1)), 'Professeur', unite, { titre: 'Genre du prof.', val: r => ({ F: 'femme', H: 'homme' }[genresProfs[r.cle]] || '?') })}</section>`;
+      ${tableComparaison(parProf.sort((a, b) => +a.cle.slice(1) - +b.cle.slice(1)), 'Professeur', unite, { titre: 'Genre du prof.', val: r => ({ F: 'femme', H: 'homme' }[genresProfs[r.cle]] || '?') }, LIB)}</section>`;
 
     if (parComp.length) h += `<section><h3>3. Compétences (niveau de 1 à 4)</h3>
       <p class="aide">Niveau moyen des compétences évaluées (1 : maîtrise insuffisante … 4 : très bonne maîtrise), lu sur la couleur des carrés du bulletin.</p>
-      ${tableComparaison(parComp, 'Matière', '')}</section>`;
+      ${tableComparaison(parComp, 'Matière', '', null, 'Niveau moyen')}</section>`;
 
     // lexique
     const lex = M.lexiqueParGenre(notes);
