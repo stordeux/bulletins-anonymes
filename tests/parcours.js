@@ -172,6 +172,11 @@ async function piloteWebkit() {
       spec.G.some(m => /^(brillant|capacités|facilités)/.test(m)) && spec.F.some(m => /^(travailleu|efforts|persévérer|consciencieu)/.test(m)), 'F : ' + spec.F.slice(0, 6).join(', ') + ' | G : ' + spec.G.slice(0, 6).join(', '));
     verifier('5d2. Accords regroupés : « sérieux·se » et « impliqué·e » ne sont pas des spécificités (option cochée par défaut)',
       await p.eval("return document.querySelector('#regrouper-accords').checked") && ![...spec.F, ...spec.G].some(m => /^(sérieu|impliqu)/.test(m)), 'F : ' + spec.F.join(', ') + ' | G : ' + spec.G.join(', '));
+    verifier('5d4. Négation : « pas apprend » côté garçons (« n\'apprend pas ses leçons »), option cochée par défaut',
+      await p.eval("return document.querySelector('#separer-negations').checked") && spec.G.includes('pas apprend') && !spec.F.concat(spec.G).includes('apprend'), 'G : ' + spec.G.join(', '));
+    await p.eval("const b = [...document.querySelectorAll('button.lien-mot')].find(b => b.innerText === 'pas apprend'); b.click(); return 1"); await pause(400);
+    const concNeg = await p.eval("const r = [...document.querySelectorAll('#analyses td.conc')].map(td => td.parentElement); return { n: r.length, nies: r.filter(x => x.cells[5].innerText === 'oui').length }");
+    verifier('5d5. Concordancier de « pas apprend » : seules les phrases niées', concNeg.n > 0 && concNeg.n === concNeg.nies, JSON.stringify(concNeg));
     await p.eval("const c = document.querySelector('#regrouper-accords'); c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); return 1"); await pause(400);
     const spec2 = await p.eval("const t = [...document.querySelectorAll('#analyses h5')]; const f = t.find(h => h.innerText.startsWith('Plus employés pour les filles')), g = t.find(h => h.innerText.startsWith('Plus employés pour les garçons')); const mots = h => h ? [...h.parentElement.querySelectorAll('button.lien-mot')].map(b => b.innerText) : []; return { F: mots(f), G: mots(g) }");
     verifier('5d3. Option décochée : l\'accord seul ressort (« sérieuse » côté filles, « sérieux » côté garçons)', spec2.F.includes('sérieuse') && spec2.G.includes('sérieux'), 'F : ' + spec2.F.slice(0, 6).join(', ') + ' | G : ' + spec2.G.slice(0, 6).join(', '));

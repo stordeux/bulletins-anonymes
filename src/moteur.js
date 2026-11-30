@@ -835,13 +835,58 @@ const Moteur = (() => {
     'se s sa son ses leur leurs il elle ils elles on nous vous je j tu te t toi me m moi lui y en ne n pas plus moins très tres trop ' +
     'est sont été etre être avoir a ai as avons avez ont fait faire peut doit pour par sur sous dans avec sans entre vers chez ' +
     'comme si aussi ainsi encore bien tout tous toute toutes votre vos ton ta tes mon ma mes notre nos même cela ça ceci').split(' '));
-  // Découpe une appréciation en mots (minuscules, élisions retirées, codes E1/P3/[NOM] exclus).
-  function motsDe(texte) {
-    return (texte || '').toLowerCase().replace(/[’']/g, "'")
-      .replace(/\b(?:[lsdjmntc]|qu|jusqu|lorsqu|puisqu)'/g, ' ')
-      .replace(/\[[a-z]+\]|\b[ep]\d+\b/g, ' ')
-      .match(/\p{L}[\p{L}-]*\p{L}|\p{L}/gu) || [];
+  // ---------------------------------------------------------------- mots et négations
+  // Découpe une appréciation en mots (minuscules, élisions retirées, codes E1/P3/[NOM] exclus), avec leur
+  // position dans le texte et un drapeau « nié » : le mot est sous une négation (« n'est pas sérieux »,
+  // « ne participe pas », « manque de rigueur », « sans difficulté », « peu investie », « aucun effort »).
+  // Règles fixes, sans IA :
+  // - « ne … pas / plus / jamais / guère / point / rien / aucun » : sont niés les mots pleins placés entre
+  //   « ne » et l'adverbe (« ne participe pas ») ; s'il n'y en a pas (« n'est pas »), le premier mot plein
+  //   qui suit, en sautant assez, suffisamment, très, de… (« n'est pas assez sérieuse ») ;
+  // - « pas », « jamais », « aucun », « sans », « peu » (pas « un peu »), « ni », « insuffisamment »,
+  //   « manque de » : le premier mot plein qui suit ;
+  // - pas de négation dans « non seulement », « pas seulement », « pas que », « pas uniquement » ;
+  //   « plus » sans « ne » est un comparatif (« plus sérieux »), pas une négation ;
+  // - la portée s'arrête à la ponctuation. Le concordancier permet de vérifier chaque cas.
+  const ELISIONS = new Set(['l', 's', 'd', 'j', 'm', 'n', 't', 'c', 'qu', 'jusqu', 'lorsqu', 'puisqu', 'quoiqu']);
+  const APRES_NE = new Set(['pas', 'plus', 'jamais', 'guere', 'point', 'rien', 'aucun', 'aucune', 'nullement', 'ni']);
+  const SEULS = new Set(['pas', 'jamais', 'aucun', 'aucune', 'sans', 'peu', 'ni', 'insuffisamment', 'nullement']);
+  const SAUTES = new Set('assez suffisamment trop tres toujours encore vraiment bien tout du de d des la le les l un une son sa ses leur leurs ce cet cette ces a au aux en y se s sur pour par preuve faire fait est etre ete sont etait vos votre ton ta tes'.split(' '));
+  function jetons(texte) {
+    const src = String(texte || '').toLowerCase().replace(/’/g, "'");
+    const brut = [];
+    const re = /\[\p{L}+\]|[\p{L}\p{N}][\p{L}\p{N}-]*|[.,;:!?()«»"]/gu;
+    let m;
+    while ((m = re.exec(src))) brut.push({ w: m[0], debut: m.index, fin: m.index + m[0].length });
+    const res = [];
+    for (const j of brut) {
+      if (/^[.,;:!?()«»"]$/.test(j.w)) { res.push({ ...j, ponct: true }); continue; }
+      if (src[j.fin] === "'" && ELISIONS.has(j.w)) { if (j.w === 'n') res.push({ ...j, w: 'ne', elision: true }); continue; }
+      if (/^\[|\d/.test(j.w)) continue;                    // [NOM], codes E1/P3, nombres
+      res.push(j);
+    }
+    // négations
+    const plein = j => !j.ponct && !OUTILS.has(j.w) && !SAUTES.has(sansAccents(j.w));
+    const nier = i => { for (let k = i; k < res.length && !res[k].ponct; k++) if (plein(res[k])) { res[k].nie = true; return; } };
+    let ne = -1;
+    for (let i = 0; i < res.length; i++) {
+      const j = res[i], w = sansAccents(j.w), suiv = res[i + 1] ? sansAccents(res[i + 1].w) : '';
+      if (j.ponct) { ne = -1; continue; }
+      if (w === 'ne') { ne = i; continue; }
+      if (w === 'non' && suiv === 'seulement') continue;
+      if (ne >= 0 && APRES_NE.has(w)) {
+        if (w === 'pas' && ['seulement', 'que', 'uniquement'].includes(suiv)) { ne = -1; continue; }
+        const entre = res.slice(ne + 1, i).filter(plein);
+        if (entre.length && i - ne <= 5) entre.forEach(x => { x.nie = true; }); else nier(i + 1);
+        ne = -1; continue;
+      }
+      if (w === 'manque' || w === 'manquent' || w === 'manquait' || w === 'manquer') { if (suiv === 'de' || suiv === 'd' || suiv === 'du' || suiv === 'des') nier(i + 1); continue; }
+      if (w === 'peu' && (res[i - 1] && sansAccents(res[i - 1].w) === 'un' || suiv === 'a')) continue;
+      if (SEULS.has(w) && !(w === 'pas' && ['seulement', 'que', 'uniquement'].includes(suiv))) nier(i + 1);
+    }
+    return res.filter(j => !j.ponct && !j.elision);
   }
+  const motsDe = texte => jetons(texte).map(j => j.w);
   // Probabilité qu'une loi du khi-deux à 1 degré de liberté dépasse x (p du test).
   function pKhi2un(x) {
     const z = Math.sqrt(Math.max(x, 0) / 2), t = 1 / (1 + 0.3275911 * z);
@@ -914,20 +959,22 @@ const Moteur = (() => {
     return res;
   }
 
-  function specificites(lignesNotes, { min = 3, seuil = 0.05, max = 40, regrouper = true } = {}) {
+  function specificites(lignesNotes, { min = 3, seuil = 0.05, max = 40, regrouper = true, negations = true } = {}) {
     const N = { F: 0, G: 0 }, c = new Map();
     const groupes = regrouper ? groupesDeFormes(lignesNotes) : null;
     for (const l of lignesNotes) {
       if (!l.appreciation || (l.genre_eleve !== 'F' && l.genre_eleve !== 'G')) continue;
       N[l.genre_eleve]++;
       const vus = new Set();
-      for (const w of motsDe(l.appreciation)) {
+      for (const j of jetons(l.appreciation)) {
+        const w = j.w;
         if (w.length < 3 || OUTILS.has(w)) continue;
         const g = groupes && groupes.get(w);
-        const k = g ? g.libelle : w;
+        const nie = negations && !!j.nie;
+        const k = (nie ? 'pas ' : '') + (g ? g.libelle : w);
         if (vus.has(k)) continue;
         vus.add(k);
-        const e = c.get(k) || { mot: k, formes: g ? g.formes : [w], F: 0, G: 0 };
+        const e = c.get(k) || { mot: k, formes: g ? g.formes : [w], nie, F: 0, G: 0 };
         e[l.genre_eleve]++; c.set(k, e);
       }
     }
@@ -938,7 +985,7 @@ const Moteur = (() => {
       if (e.F + e.G < min) continue;
       const a = e.F, b = e.G, cc = N.F - a, d = N.G - b, n = N.F + N.G;
       const g2 = 2 * (xlx(a) + xlx(b) + xlx(cc) + xlx(d) + xlx(n) - xlx(a + b) - xlx(cc + d) - xlx(a + cc) - xlx(b + d));
-      res.push({ mot: e.mot, formes: e.formes, nF: a, nG: b, partF: a / N.F, partG: b / N.G, g2: arrondi(g2, 2), p: arrondi(pKhi2un(g2), 4) });
+      res.push({ mot: e.mot, formes: e.formes, nie: e.nie, nF: a, nG: b, partF: a / N.F, partG: b / N.G, g2: arrondi(g2, 2), p: arrondi(pKhi2un(g2), 4) });
     }
     const tri = (x, y) => y.g2 - x.g2;
     return {
@@ -954,8 +1001,13 @@ const Moteur = (() => {
   // pseudonymisé. Renvoie le contexte découpé en [avant, mot, après] pour l'affichage.
   // Un libellé de groupe (« sérieux·se », ou plusieurs formes séparées par « | ») cherche exactement
   // toutes les formes du groupe (sérieux, sérieuse, sérieuses), et rien d'autre.
-  function concordance(lignesNotes, motif, { max = 300 } = {}) {
+  // « pas sérieux·se » (mot nié, cliqué dans les spécificités) ne garde que les occurrences sous une
+  // négation, et « sérieux·se » seul celles qui n'y sont pas ; un mot tapé les montre toutes. Chaque
+  // occurrence porte le drapeau « nie ».
+  function concordance(lignesNotes, motif, { max = 300, negations = null } = {}) {
     motif = String(motif || '').trim();
+    if (/^pas\s+\S/.test(motif) && (motif.includes('·') || negations === true)) { negations = 'nie'; motif = motif.replace(/^pas\s+/, ''); }
+    else if (negations === true) negations = 'non-nie';
     let formes = null;
     if (motif.includes('·')) {
       const g = [...groupesDeFormes(lignesNotes).values()].find(x => x.libelle === motif.toLowerCase());
@@ -969,9 +1021,12 @@ const Moteur = (() => {
       const t = l.appreciation || '';
       const n = sansAccents(t).toLowerCase();   // même longueur que t : les positions se correspondent
       const re = new RegExp(`(?<![a-z0-9])${corps || echapperRegex(m) + '[a-z-]*'}`, 'g');
-      let x;
+      let x, js = null;
       while ((x = re.exec(n))) {
-        res.push({ eleve: l.eleve, genre: l.genre_eleve, periode: l.periode, matiere: l.matiere, profs: l.profs, note: l.moyenne_eleve,
+        js = js || jetons(t);
+        const jt = js.find(j => j.debut === x.index), nie = !!(jt && jt.nie);
+        if ((negations === 'nie' && !nie) || (negations === 'non-nie' && nie)) continue;
+        res.push({ nie, eleve: l.eleve, genre: l.genre_eleve, periode: l.periode, matiere: l.matiere, profs: l.profs, note: l.moyenne_eleve,
           avant: t.slice(Math.max(0, x.index - 70), x.index), mot: t.slice(x.index, x.index + x[0].length), apres: t.slice(x.index + x[0].length, x.index + x[0].length + 70) });
         if (res.length >= max) return res;
       }
@@ -1020,7 +1075,7 @@ const Moteur = (() => {
 
   return { elementsDepuisPdfjs, couleursCarres, lireDocument, lirePage, decouperNom, construireTable, pseudonymiser, verifierFuites,
     tableauNotes, tableauEleves, tableauCompetences, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
-    CATEGORIES, definirCategories, estListeParDefaut, specificites, concordance, regrouperAccords, groupesDeFormes, motsDe, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
+    CATEGORIES, definirCategories, estListeParDefaut, specificites, concordance, regrouperAccords, groupesDeFormes, motsDe, jetons, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
 })();
 
 if (typeof module !== 'undefined') module.exports = Moteur;

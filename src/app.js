@@ -379,23 +379,26 @@
 
     // spécificités : vocabulaire propre à chaque genre, sans liste fixée à l'avance
     const regrouper = etat.regrouperAccords !== false;
-    const spec = M.specificites(notes, { min: 3, seuil: 0.05, regrouper });
+    const negations = etat.separerNegations !== false;
+    const spec = M.specificites(notes, { min: 3, seuil: 0.05, regrouper, negations });
     const ligneSpec = r => `<tr><td>${P.rapport ? esc(r.mot) : `<button class="lien-mot" data-mot="${esc(r.mot)}" title="${esc(r.formes.join(', '))}">${esc(r.mot)}</button>`}${r.formes.length > 1 ? `<br><span class="petit">${esc(r.formes.join(', '))}</span>` : ''}</td><td>${Math.round(100 * r.partF)} % <span class="petit">(${r.nF})</span></td><td>${Math.round(100 * r.partG)} % <span class="petit">(${r.nG})</span></td><td>${fmt(r.g2, 1)}</td><td>${r.p < 0.001 ? '&lt; 0,001' : fmt(r.p, 3)}</td></tr>`;
     const tableSpec = (l, titre) => `<div><h5>${titre}</h5>${l.length ? `<div class="defile"><table><thead><tr><th>Mot</th><th>Appr. filles</th><th>Appr. garçons</th><th>G²</th><th>p</th></tr></thead><tbody>${l.map(ligneSpec).join('')}</tbody></table></div>` : '<p class="petit">Aucun mot significativement plus fréquent.</p>'}</div>`;
     h += `<h4>4b. Spécificités : le vocabulaire propre à chaque genre (sans liste a priori)</h4>
       <p class="aide">Tous les mots des appréciations sont examinés (hors mots outils : le, de, est…). Pour chacun, on compare la part des appréciations des filles et des garçons qui le contiennent, avec le test du rapport de vraisemblance G² (Dunning, 1993), méthode classique de la lexicométrie. Ne sont listés que les mots présents dans au moins 3 appréciations et dont l'écart est peu probable par hasard (p &lt; 0,05), du plus au moins marqué. Avec beaucoup de mots testés, quelques-uns sortent par hasard : vérifiez-les dans le concordancier${P.rapport ? '' : ' (cliquez sur un mot)'}.</p>
       <p class="aide"><strong>Masculin et féminin ${regrouper ? 'regroupés' : 'comptés à part'}.</strong> Les professeurs accordent les adjectifs avec le genre de l'élève : « sérieuse » pour une fille, « sérieux » pour un garçon. Compter ces formes à part ne fait que retrouver le genre de l'élève et masque les vraies différences de vocabulaire. ${regrouper ? 'Les formes d\'un même mot (masculin, féminin, pluriel) sont donc comptées ensemble, sous la forme « sérieux·se » ou « investi·e » ; les formes regroupées sont indiquées sous le mot. Le regroupement suit des règles de terminaison (-euse/-eux, -ive/-if, -ée/-é…) et ne rattache une forme à une autre que si les deux figurent dans les appréciations.' : 'Ici chaque forme est comptée à part : les accords ressortent comme des spécificités sans être un choix de vocabulaire.'}</p>
-      ${P.rapport ? '' : `<p><label><input type="checkbox" id="regrouper-accords"${regrouper ? ' checked' : ''}> Regrouper masculin et féminin (recommandé)</label></p>`}
+      <p class="aide"><strong>Négations ${negations ? 'séparées' : 'non séparées'}.</strong> « Pas sérieux » dit le contraire de « sérieux ». ${negations ? 'Un mot employé sous une négation est donc compté à part, sous la forme « pas sérieux·se » : « n\'est pas (assez) sérieuse », « ne participe pas », « manque de rigueur », « sans difficulté », « peu investi », « aucun effort », « jamais »… La portée de la négation est le premier mot plein qui la suit (ou le verbe entre « ne » et « pas ») et s\'arrête à la ponctuation : « pas assez sérieuse et investie » ne nie que « sérieuse ». Vérifiez dans le concordancier.' : 'Ici « pas sérieux » est compté comme « sérieux ».'}</p>
+      ${P.rapport ? '' : `<p><label><input type="checkbox" id="regrouper-accords"${regrouper ? ' checked' : ''}> Regrouper masculin et féminin (recommandé)</label>
+        <label><input type="checkbox" id="separer-negations"${negations ? ' checked' : ''}> Compter à part les mots sous une négation (recommandé)</label></p>`}
       ${spec.N.F && spec.N.G ? `<div class="deux">${tableSpec(spec.F, `Plus employés pour les filles (${spec.N.F} appréciations)`)}${tableSpec(spec.G, `Plus employés pour les garçons (${spec.N.G} appréciations)`)}</div>` : '<p class="petit">Il faut des appréciations de filles et de garçons.</p>'}`;
 
     // concordancier
-    const conc = etat.motConcordance ? M.concordance(notes, etat.motConcordance) : [];
-    const ligneConc = c => `<tr><td>${esc(c.eleve)}</td><td>${esc(c.genre)}</td><td class="petit">${esc(c.matiere)}<br>${esc(c.profs)} · ${esc(c.periode || '')}</td><td>${c.note != null ? fmt(c.note) : '—'}</td><td class="conc">…${esc(c.avant)}<mark>${esc(c.mot)}</mark>${esc(c.apres)}…</td></tr>`;
+    const conc = etat.motConcordance ? M.concordance(notes, etat.motConcordance, { negations: etat.concDepuisSpec && negations ? true : null }) : [];
+    const ligneConc = c => `<tr><td>${esc(c.eleve)}</td><td>${esc(c.genre)}</td><td class="petit">${esc(c.matiere)}<br>${esc(c.profs)} · ${esc(c.periode || '')}</td><td>${c.note != null ? fmt(c.note) : '—'}</td><td class="conc">…${esc(c.avant)}<mark>${esc(c.mot)}</mark>${esc(c.apres)}…</td><td>${c.nie ? 'oui' : ''}</td></tr>`;
     h += `<h4>4c. Concordancier : un mot dans son contexte</h4>
-      ${P.rapport ? '' : `<p class="aide">Tapez un mot ou un début de mot (« sérieu », « bavard », « capacit ») pour voir toutes les phrases où il apparaît (un mot regroupé comme « sérieux·se » cherche toutes ses formes), avec le genre de l'élève et la note : c'est à vous de juger du sens (« pas sérieux » n'est pas « sérieux »).</p>
+      ${P.rapport ? '' : `<p class="aide">Tapez un mot ou un début de mot (« sérieu », « bavard », « capacit ») pour voir toutes les phrases où il apparaît (un mot regroupé comme « sérieux·se » cherche toutes ses formes), avec le genre de l'élève et la note : c'est à vous de juger du sens (« pas sérieux » n'est pas « sérieux » ; la dernière colonne signale les mots repérés sous une négation).</p>
       <p><input id="conc-mot" type="search" placeholder="mot ou début de mot" value="${esc(etat.motConcordance || '')}"> <button id="conc-chercher" class="principal">Chercher</button></p>`}
-      ${etat.motConcordance ? `<p>${conc.length} occurrence(s) de « ${esc(etat.motConcordance)} » : ${conc.filter(c => c.genre === 'F').length} pour des filles, ${conc.filter(c => c.genre === 'G').length} pour des garçons.</p>
-        ${conc.length ? `<div class="defile"><table><thead><tr><th>Élève</th><th>Genre</th><th>Matière, prof.</th><th>Note</th><th>Contexte</th></tr></thead><tbody>${conc.map(ligneConc).join('')}</tbody></table></div>` : ''}` : ''}
+      ${etat.motConcordance ? `<p>${conc.length} occurrence(s) de « ${esc(etat.motConcordance)} » : ${conc.filter(c => c.genre === 'F').length} pour des filles, ${conc.filter(c => c.genre === 'G').length} pour des garçons${conc.some(c => c.nie) ? `, dont ${conc.filter(c => c.nie).length} sous une négation` : ''}.${etat.concDepuisSpec && negations ? (/^pas /.test(etat.motConcordance) ? ' Seules les occurrences sous une négation sont montrées.' : ' Les occurrences sous une négation sont comptées à part (« pas … ») et ne sont pas montrées ici.') : ''}</p>
+        ${conc.length ? `<div class="defile"><table><thead><tr><th>Élève</th><th>Genre</th><th>Matière, prof.</th><th>Note</th><th>Contexte</th><th>Sous une négation</th></tr></thead><tbody>${conc.map(ligneConc).join('')}</tbody></table></div>` : ''}` : ''}
       </section>`;
 
     // mentions et orientation
@@ -539,13 +542,14 @@
   $('#vider').onclick = () => { if (confirm('Tout effacer de cette page (bulletins, codes, décisions) ?')) location.reload(); };
   document.querySelectorAll('.param').forEach(i => i.addEventListener('change', afficherAnalyses));
   // --- lexicométrie : concordancier, mots cliquables, familles de mots modifiables
-  const chercherMot = mot => {
+  const chercherMot = (mot, depuisSpec = false) => {
     etat.motConcordance = (mot || '').trim();
+    etat.concDepuisSpec = depuisSpec;
     afficherAnalyses();
     const t = document.querySelector('#conc-mot'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
   document.addEventListener('click', ev => {
-    const b = ev.target.closest('.lien-mot'); if (b) chercherMot(b.dataset.mot);
+    const b = ev.target.closest('.lien-mot'); if (b) chercherMot(b.dataset.mot, true);
     if (ev.target.id === 'conc-chercher') chercherMot($('#conc-mot').value);
     if (ev.target.id === 'familles-appliquer') appliquerFamilles($('#familles-texte').value);
     if (ev.target.id === 'familles-defaut') { M.definirCategories(null); afficherAnalyses(); }
@@ -554,6 +558,7 @@
   document.addEventListener('keydown', ev => { if (ev.target.id === 'conc-mot' && ev.key === 'Enter') chercherMot(ev.target.value); });
   document.addEventListener('change', async ev => {
     if (ev.target.id === 'regrouper-accords') { etat.regrouperAccords = ev.target.checked; afficherAnalyses(); }
+    if (ev.target.id === 'separer-negations') { etat.separerNegations = ev.target.checked; afficherAnalyses(); }
     if (ev.target.id === 'familles-charger' && ev.target.files[0]) appliquerFamilles(await ev.target.files[0].text());
   });
   function appliquerFamilles(texte) {

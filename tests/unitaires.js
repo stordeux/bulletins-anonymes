@@ -111,4 +111,23 @@ test('en-tête : classe et année lues ailleurs que sous le nom ; forme sans nom
   assert(!/DUPONT|Jean|0123456789|2010/.test(forme), forme);
 });
 
+test('négations : mot nié compté à part dans les spécificités et dans le concordancier', () => {
+  const nies = s => M.jetons(s).filter(j => j.nie).map(j => j.w);
+  assert.deepEqual(nies("Elle n'est pas assez sérieuse."), ['sérieuse']);
+  assert.deepEqual(nies('Il ne participe pas.'), ['participe']);
+  assert.deepEqual(nies('Manque de rigueur, sans difficulté.'), ['rigueur', 'difficulté']);
+  assert.deepEqual(nies('Un peu bavard mais peu investi.'), ['investi']);
+  assert.deepEqual(nies('Non seulement sérieuse, plus sérieuse encore. Il ne travaille que le jeudi.'), []);
+  assert.deepEqual(nies("N'hésite pas à poser des questions."), ['hésite']);
+  const l = [];
+  for (let i = 0; i < 30; i++) l.push({ genre_eleve: 'F', appreciation: 'Élève sérieuse.' });
+  for (let i = 0; i < 30; i++) l.push({ genre_eleve: 'G', appreciation: i < 15 ? "Il n'est pas sérieux." : 'Élève sérieux.' });
+  const r = M.specificites(l);
+  assert(r.G.some(x => x.mot === 'pas sérieux·se') && r.F.some(x => x.mot === 'sérieux·se'));
+  assert(!M.specificites(l, { negations: false }).F.concat(M.specificites(l, { negations: false }).G).some(x => /sérieu/.test(x.mot)));
+  assert.equal(M.concordance(l, 'pas sérieux·se').length, 15);
+  assert.equal(M.concordance(l, 'sérieux·se', { negations: true }).length, 45);
+  assert.equal(M.concordance(l, 'sérieu').filter(c => c.nie).length, 15);
+});
+
 console.log(n, 'tests réussis');
