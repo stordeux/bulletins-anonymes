@@ -3,7 +3,8 @@
 // Usage (depuis le dossier du projet) : node outils/construire.js
 const fs = require('fs'), path = require('path');
 const racine = path.join(__dirname, '..');
-const page = fs.readFileSync(path.join(racine, 'src', 'page.html'), 'utf8');
+const version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).versionAppli;
+const page = fs.readFileSync(path.join(racine, 'src', 'page.html'), 'utf8').replace(/@VERSION@/g, version);
 const sortie = page.replace(/<!-- @inclure (\S+) -->/g, (_, f) => {
   const js = fs.readFileSync(path.join(racine, f), 'utf8').replace(/<\/script/gi, '<\\/script');
   return `<script>/* ${f} */\n${js}\n</script>`;

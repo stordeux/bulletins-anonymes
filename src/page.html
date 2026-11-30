@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Interdit toute connexion réseau : la page ne peut rien envoyer ni rien charger. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="version" content="@VERSION@">
 <title>Bulletins anonymes</title>
 <style id="css-rapport">
 :root { --encre: #1f2328; --doux: #57606a; --fond: #ffffff; --carte: #f6f8fa; --bord: #d0d7de; --accent: #1a5fb4;
@@ -40,6 +41,7 @@ tr.pale td { color: #8b949e; }
 .mots span { color: var(--doux); font-size: .8rem; }
 .bulletin { border: 1px solid var(--bord); border-radius: 8px; padding: .2rem 1rem .6rem; margin: 1rem 0; break-inside: avoid; }
 .bulletin h3 { margin-top: .6rem; }
+textarea { width: 100%; font: .85rem/1.4 ui-monospace, Consolas, monospace; padding: .5rem; border: 1px solid var(--bord); border-radius: 6px; margin: .3rem 0 .8rem; }
 code { background: var(--carte); padding: 0 .25rem; border-radius: 3px; }
 </style>
 <style>
@@ -129,9 +131,20 @@ footer { color: var(--doux); font-size: .85rem; border-top: 1px solid var(--bord
   </div>
 </div>
 
+<div class="etape" id="signalement" hidden>
+  <h2><span class="num">?</span>Signaler un problème</h2>
+  <p class="aide">Décrivez le problème ou collez le message d'erreur. Un rapport technique est joint : version, navigateur, en-têtes des bulletins mal lus, erreurs. Il ne contient <strong>aucun nom</strong> (remplacés par [NOM], fichiers notés [fichier 1]…), aucune note ni appréciation. Relisez-le avant l'envoi, vous pouvez le modifier.</p>
+  <label for="sig-texte"><strong>Votre message</strong></label>
+  <textarea id="sig-texte" rows="5" placeholder="Ex. : le bulletin de 4e n'affiche aucune appréciation ; ou collez ici le message d'erreur…"></textarea>
+  <label for="sig-diag"><strong>Rapport technique</strong> (modifiable)</label>
+  <textarea id="sig-diag" rows="10"></textarea>
+  <p><a id="sig-mail" class="bouton principal" href="#">Ouvrir un e-mail prêt à envoyer</a> <button id="sig-copier">Copier le rapport</button> <span id="sig-etat" class="petit"></span></p>
+  <p class="petit">Le message part de <strong>votre</strong> messagerie, vers <strong>sebastien.tordeux@inria.fr</strong>, seulement si vous cliquez sur « Envoyer ». Si aucune messagerie ne s'ouvre, copiez le rapport et envoyez-le à cette adresse. Ne joignez jamais de bulletin.</p>
+</div>
+
 <footer>
-  <p><button id="vider">Tout effacer</button> — ou fermez simplement l'onglet : rien n'est enregistré.</p>
-  <p>Bulletins anonymes 1.0.1 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
+  <p><button id="vider">Tout effacer</button> — ou fermez simplement l'onglet : rien n'est enregistré. <button class="signaler">Signaler un problème</button></p>
+  <p>Bulletins anonymes @VERSION@ — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
 </footer>
 </main>
 

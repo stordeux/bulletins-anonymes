@@ -53,6 +53,16 @@ li { margin: .25rem 0; }
 </ol>
 <p>Pour traiter plus tard d'autres bulletins des mêmes élèves avec les mêmes codes, téléchargez la <strong>table de correspondance</strong> (fichier .json confidentiel), puis rechargez-la à l'étape 1.</p>
 
+<h2>Signaler un problème</h2>
+<p>Le bouton <strong>« Signaler un problème »</strong> en bas de la page (ou à côté des alertes de lecture) prépare un rapport technique :</p>
+<ul>
+  <li>version de l'appli et navigateur ;</li>
+  <li>mises en page reconnues et alertes de lecture ;</li>
+  <li>erreurs techniques.</li>
+</ul>
+<p>Vous y ajoutez votre description ou le message d'erreur, puis « Ouvrir un e-mail prêt à envoyer » ouvre votre messagerie avec un message adressé à <strong>sebastien.tordeux@inria.fr</strong>. Rien ne part sans que vous cliquiez sur « Envoyer ».</p>
+<p>Le rapport ne contient ni nom (remplacés par [NOM], même dans votre texte), ni nom de fichier, ni note, ni appréciation. Relisez-le quand même, et ne joignez jamais de bulletin.</p>
+
 <h2>Comment ça marche (sans IA)</h2>
 <ul>
   <li>La lecture des PDF utilise pdf.js (bibliothèque libre de Mozilla), incluse dans la page.</li>
@@ -121,6 +131,6 @@ li { margin: .25rem 0; }
   <li><code>node tests/navigateur.js &lt;dossier de PDF&gt; &lt;dossier de sortie&gt;</code> : test complet dans Chrome sans fenêtre ;</li>
   <li><code>python tests/faux_bulletins.py &lt;dossier&gt;</code> puis <code>node tests/parcours.js chrome|edge|firefox &lt;dossier&gt; &lt;sortie&gt;</code> : parcours utilisateur complet sur une classe fictive.</li>
 </ul>
-<p style="color:#57606a;font-size:.85rem;border-top:1px solid #d0d7de;padding-top:1rem;margin-top:2rem">Bulletins anonymes 1.0.1 — © 2026 Sébastien Tordeux, tous droits réservés. Utilisation gratuite autorisée telle quelle ; modification ou redistribution soumises à l'accord de l'auteur (voir <code>LICENCE.txt</code>).</p>
+<p style="color:#57606a;font-size:.85rem;border-top:1px solid #d0d7de;padding-top:1rem;margin-top:2rem">Bulletins anonymes 1.1.0 — © 2026 Sébastien Tordeux, tous droits réservés. Utilisation gratuite autorisée telle quelle ; modification ou redistribution soumises à l'accord de l'auteur (voir <code>LICENCE.txt</code>).</p>
 </main></body>
 </html>

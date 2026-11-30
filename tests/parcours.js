@@ -199,6 +199,15 @@ async function piloteWebkit() {
     const differents = eleves.filter(e => (eleves2.find(x => x.nom === e.nom) || {}).code !== e.code);
     verifier('8c. T2 (autre mise en page) : mêmes codes qu\'au T1 pour les 24 élèves', eleves2.length === 24 && !differents.length, differents.map(e => e.nom).join(', '));
     verifier('8d. Décisions de l\'étape 3 reprises (pas de nouveau mot suspect)', await p.eval("return /Plus aucun mot suspect/.test(document.querySelector('#suspects').innerText)"));
+
+    // 10. signalement d'un problème : rapport et e-mail préparé, sans aucun nom
+    await p.eval("document.querySelector('footer .signaler').click(); return 1"); await pause(400);
+    await p.eval("const t = document.querySelector('#sig-texte'); t.value = 'Le bulletin de Zoé ÉLIE (fichier ÉLIE Zoé-Trimestre 2-2NDE3-N.pdf) est mal lu, prof Mme LÉVÊQUE'; t.dispatchEvent(new Event('input', { bubbles: true })); return 1");
+    const sig = await p.eval("return { diag: document.querySelector('#sig-diag').value, href: decodeURIComponent(document.querySelector('#sig-mail').getAttribute('href')), visible: !document.querySelector('#signalement').hidden }");
+    const fuitesSig = noms.noms.filter(n => new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(sig.diag + sig.href));
+    verifier('10. Signalement : rapport et e-mail vers sebastien.tordeux@inria.fr, sans aucun nom (même tapé par l\'utilisateur)',
+      sig.visible && sig.href.startsWith('mailto:sebastien.tordeux@inria.fr?') && /Bulletins anonymes \d/.test(sig.diag) && /Mises en page rencontrées/.test(sig.diag) && !fuitesSig.length && /\[NOM\]/.test(sig.href),
+      fuitesSig.length ? 'noms : ' + fuitesSig.join(', ') : sig.href.slice(0, 160).replace(/\n/g, ' '));
   } catch (e) { verifier('Parcours sans erreur de pilotage', false, e.stack); }
   const journal = p.journal.filter(l => !/ALERTE/.test(l) || true);
   verifier('9. Ni erreur JavaScript, ni requête réseau', !journal.length, journal.slice(0, 8).join(' | '));

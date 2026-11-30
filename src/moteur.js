@@ -181,6 +181,12 @@ const Moteur = (() => {
     const cols = els.filter(e => Math.abs(e.y - matH.y) < 8 && e !== matH && e.x > matH.x)
       .map(e => ({ type: typeEnTete(e.s), x: e.x, w: e.w, c: e.x + e.w / 2, s: e.s })).filter(e => e.type)
       .sort((p, q) => p.x - q.x);
+    // pour les signalements de problème : libellés des en-têtes (jamais de donnée d'élève)
+    b.diagnostic = {
+      titre: titre ? titre.s.replace(/\s+/g, ' ').slice(0, 60) : null,
+      entetes: els.filter(e => Math.abs(e.y - matH.y) < 8 && e.x > matH.x).sort((p, q) => p.x - q.x).map(e => `${e.s.slice(0, 40)}@${Math.round(e.x)}`),
+      colonnes: cols.map(c => c.type),
+    };
     if (!cols.length) { alertes.push('Colonnes du tableau non reconnues.'); return b; }
     cols.forEach((col, i) => {
       const prev = cols[i - 1];

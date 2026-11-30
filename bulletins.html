@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Interdit toute connexion réseau : la page ne peut rien envoyer ni rien charger. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="version" content="1.1.0">
 <title>Bulletins anonymes</title>
 <style id="css-rapport">
 :root { --encre: #1f2328; --doux: #57606a; --fond: #ffffff; --carte: #f6f8fa; --bord: #d0d7de; --accent: #1a5fb4;
@@ -40,6 +41,7 @@ tr.pale td { color: #8b949e; }
 .mots span { color: var(--doux); font-size: .8rem; }
 .bulletin { border: 1px solid var(--bord); border-radius: 8px; padding: .2rem 1rem .6rem; margin: 1rem 0; break-inside: avoid; }
 .bulletin h3 { margin-top: .6rem; }
+textarea { width: 100%; font: .85rem/1.4 ui-monospace, Consolas, monospace; padding: .5rem; border: 1px solid var(--bord); border-radius: 6px; margin: .3rem 0 .8rem; }
 code { background: var(--carte); padding: 0 .25rem; border-radius: 3px; }
 </style>
 <style>
@@ -129,9 +131,20 @@ footer { color: var(--doux); font-size: .85rem; border-top: 1px solid var(--bord
   </div>
 </div>
 
+<div class="etape" id="signalement" hidden>
+  <h2><span class="num">?</span>Signaler un problème</h2>
+  <p class="aide">Décrivez le problème ou collez le message d'erreur. Un rapport technique est joint : version, navigateur, en-têtes des bulletins mal lus, erreurs. Il ne contient <strong>aucun nom</strong> (remplacés par [NOM], fichiers notés [fichier 1]…), aucune note ni appréciation. Relisez-le avant l'envoi, vous pouvez le modifier.</p>
+  <label for="sig-texte"><strong>Votre message</strong></label>
+  <textarea id="sig-texte" rows="5" placeholder="Ex. : le bulletin de 4e n'affiche aucune appréciation ; ou collez ici le message d'erreur…"></textarea>
+  <label for="sig-diag"><strong>Rapport technique</strong> (modifiable)</label>
+  <textarea id="sig-diag" rows="10"></textarea>
+  <p><a id="sig-mail" class="bouton principal" href="#">Ouvrir un e-mail prêt à envoyer</a> <button id="sig-copier">Copier le rapport</button> <span id="sig-etat" class="petit"></span></p>
+  <p class="petit">Le message part de <strong>votre</strong> messagerie, vers <strong>sebastien.tordeux@inria.fr</strong>, seulement si vous cliquez sur « Envoyer ». Si aucune messagerie ne s'ouvre, copiez le rapport et envoyez-le à cette adresse. Ne joignez jamais de bulletin.</p>
+</div>
+
 <footer>
-  <p><button id="vider">Tout effacer</button> — ou fermez simplement l'onglet : rien n'est enregistré.</p>
-  <p>Bulletins anonymes 1.0.1 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
+  <p><button id="vider">Tout effacer</button> — ou fermez simplement l'onglet : rien n'est enregistré. <button class="signaler">Signaler un problème</button></p>
+  <p>Bulletins anonymes 1.1.0 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
 </footer>
 </main>
 
@@ -374,6 +387,12 @@ const Moteur = (() => {
     const cols = els.filter(e => Math.abs(e.y - matH.y) < 8 && e !== matH && e.x > matH.x)
       .map(e => ({ type: typeEnTete(e.s), x: e.x, w: e.w, c: e.x + e.w / 2, s: e.s })).filter(e => e.type)
       .sort((p, q) => p.x - q.x);
+    // pour les signalements de problème : libellés des en-têtes (jamais de donnée d'élève)
+    b.diagnostic = {
+      titre: titre ? titre.s.replace(/\s+/g, ' ').slice(0, 60) : null,
+      entetes: els.filter(e => Math.abs(e.y - matH.y) < 8 && e.x > matH.x).sort((p, q) => p.x - q.x).map(e => `${e.s.slice(0, 40)}@${Math.round(e.x)}`),
+      colonnes: cols.map(c => c.type),
+    };
     if (!cols.length) { alertes.push('Colonnes du tableau non reconnues.'); return b; }
     cols.forEach((col, i) => {
       const prev = cols[i - 1];
@@ -1018,6 +1037,78 @@ if (typeof module !== 'undefined') module.exports = Moteur;
 
   if (typeof pdfjsLib !== 'undefined') pdfjsLib.GlobalWorkerOptions.workerSrc = '';
 
+  // ------------------------------------------------------------------ signalement de problème
+  // Les erreurs techniques sont gardées en mémoire pour le rapport (jamais envoyées seules).
+  const VERSION = document.querySelector('meta[name="version"]')?.content || '?';
+  const ADRESSE = 'sebastien.tordeux@inria.fr';
+  const erreursJs = [];
+  window.addEventListener('error', e => erreursJs.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno}:${e.colno})`));
+  window.addEventListener('unhandledrejection', e => erreursJs.push('Promesse rejetée : ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+
+  // Retire du texte tout ce qui pourrait identifier quelqu'un : noms et prénoms de la table,
+  // noms des fichiers déposés (ils contiennent souvent le nom de l'élève).
+  function anonymiserRapport(t) {
+    let s = String(t);
+    etat.fichiers.forEach((f, i) => { s = s.split(f).join(`[fichier ${i + 1}]`); });
+    if (etat.table) {
+      const mots = new Set();
+      for (const e of Object.values(etat.table.eleves)) (e.nom || '').split(/[\s'’-]+/).forEach(w => w.length >= 3 && mots.add(w));
+      for (const p of Object.values(etat.table.profs)) (p.nom || '').replace(/^(M\.|Mme|MME|Mlle|Mr)\s*/, '').split(/[\s'’-]+/).forEach(w => w.length >= 3 && mots.add(w));
+      for (const m of Object.keys(etat.table.mots || {})) mots.add(m);
+      const sansAcc = x => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      for (const w of [...mots].sort((a, b) => b.length - a.length)) {
+        const re = new RegExp(`(?<![\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'giu');
+        s = s.replace(re, '[NOM]');
+        // même mot sans accent
+        const w2 = sansAcc(w);
+        if (w2 !== w.toLowerCase()) s = s.replace(new RegExp(`(?<![\\p{L}])${w2.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'giu'), '[NOM]');
+      }
+    }
+    return s;
+  }
+
+  function rapportTechnique() {
+    const bs = etat.bulletins || [];
+    const l = [
+      `Bulletins anonymes ${VERSION}`,
+      `Navigateur : ${navigator.userAgent}`,
+      `Langue : ${navigator.language} ; écran : ${screen.width}×${screen.height}`,
+      `Fichiers lus : ${etat.fichiers.length} ; bulletins retenus : ${bs.filter(b => b.eleve).length} ; fusions : ${etat.fusions}`,
+    ];
+    if (etat.erreurs.length) l.push('', 'Fichiers illisibles :', ...etat.erreurs.map(e => '  - ' + e));
+    const pb = bs.filter(b => b.alertes.length || !b.matieres.length);
+    if (pb.length) l.push('', 'Bulletins avec alertes :', ...pb.map(b => `  - ${b.fichier} : ${b.alertes.join(' ')} | période ${b.periode || '?'} | ${b.matieres.length} matières, ${b.matieres.filter(m => m.moyEleve != null).length} notes, ${b.matieres.filter(m => m.appreciation).length} appréciations | en-têtes : ${(b.diagnostic?.entetes || []).join(' ; ')}`));
+    // une mise en page par type d'en-têtes rencontré (utile pour adapter la lecture)
+    const formats = new Map();
+    for (const b of bs) {
+      const k = (b.diagnostic?.colonnes || []).join(',') || '(aucune colonne)';
+      if (!formats.has(k)) formats.set(k, { n: 0, ex: b });
+      formats.get(k).n++;
+    }
+    l.push('', 'Mises en page rencontrées :', ...[...formats.entries()].map(([k, v]) => `  - ${v.n} bulletin(s) : colonnes ${k} | titre « ${v.ex.diagnostic?.titre || '?'} » | en-têtes : ${(v.ex.diagnostic?.entetes || []).join(' ; ')}`));
+    if (erreursJs.length) l.push('', 'Erreurs JavaScript :', ...erreursJs.slice(-10).map(e => '  - ' + e));
+    if (etat.res) l.push('', `Contrôle : ${etat.res.fuites.length} nom(s) restant(s), ${etat.res.suspects.length} mot(s) suspect(s) non examiné(s)`);
+    return anonymiserRapport(l.join('\n'));
+  }
+
+  function majCourriel() {
+    const desc = anonymiserRapport($('#sig-texte').value.trim());
+    const corps = `Bonjour,\n\nProblème rencontré avec Bulletins anonymes :\n${desc || '(décrivez le problème ici)'}\n\n--- Rapport technique (aucun nom, aucune note, aucune appréciation) ---\n${$('#sig-diag').value}\n`;
+    // les liens mailto sont limités en longueur : au-delà, le rapport est à coller depuis le presse-papiers
+    const max = 1800;
+    const corpsLien = corps.length > max ? corps.slice(0, max) + '\n[… rapport tronqué : collez le rapport complet copié par le bouton « Copier le rapport »]' : corps;
+    $('#sig-mail').href = `mailto:${ADRESSE}?subject=${encodeURIComponent(`Bulletins anonymes ${VERSION} : signalement`)}&body=${encodeURIComponent(corpsLien)}`;
+    return corps;
+  }
+
+  function ouvrirSignalement() {
+    const s = $('#signalement');
+    s.hidden = false;
+    $('#sig-diag').value = rapportTechnique();
+    majCourriel();
+    s.scrollIntoView({ behavior: 'smooth' });
+  }
+
   // ------------------------------------------------------------------ étape 1 : lecture
   async function lirePdf(fichier) {
     const data = new Uint8Array(await fichier.arrayBuffer());
@@ -1095,6 +1186,7 @@ if (typeof module !== 'undefined') module.exports = Moteur;
       (etat.fusions ? `, dont ${etat.fusions} fusion(s) (même élève et même période dans plusieurs fichiers : notes + compétences, ou doublon)` : '') + '.</p>';
     if (etat.erreurs.length) h += `<div class="alerte"><strong>Fichiers illisibles :</strong><ul>${etat.erreurs.map(e => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
     if (alertes.length) h += `<div class="alerte"><strong>À vérifier :</strong><ul>${alertes.map(b => `<li>${esc(b.fichier)} : ${esc(b.alertes.join(' '))}</li>`).join('')}</ul></div>`;
+    if (alertes.length || etat.erreurs.length) h += `<p>Un bulletin est mal lu ? <button class="signaler">Signaler le problème</button></p>`;
     h += `<details><summary>Détail des bulletins lus (codes seulement)</summary><div class="defile"><table><thead><tr><th>Code</th><th>Classe</th><th>Année</th><th>Période</th><th>Matières</th><th>Notes</th><th>Niveaux de compétences</th><th>Appréciations</th><th>Avis du conseil</th></tr></thead><tbody>` +
       etat.res.bulletins.map(b => `<tr><td>${esc(b.eleve)}</td><td>${esc(b.classe)}</td><td>${esc(b.annee)}</td><td>${esc(b.periode)}</td><td>${b.matieres.length}</td><td>${b.matieres.filter(m => m.moyEleve != null).length}</td><td>${b.matieres.filter(m => m.position != null).length}</td><td>${b.matieres.filter(m => m.appreciation).length}</td><td>${b.avis ? 'oui' : '—'}</td></tr>`).join('') +
       '</tbody></table></div></details>';
@@ -1417,6 +1509,14 @@ if (typeof module !== 'undefined') module.exports = Moteur;
   zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('survol'); ajouterFichiers(e.dataTransfer.files); });
   $('#choix').addEventListener('change', e => { ajouterFichiers(e.target.files); e.target.value = ''; });
   $('#choix-table').addEventListener('change', e => { if (e.target.files[0]) importerTable(e.target.files[0]); e.target.value = ''; });
+  document.addEventListener('click', ev => { if (ev.target.closest('.signaler')) ouvrirSignalement(); });
+  $('#sig-texte').addEventListener('input', majCourriel);
+  $('#sig-diag').addEventListener('input', majCourriel);
+  $('#sig-copier').onclick = async () => {
+    const texte = majCourriel();
+    try { await navigator.clipboard.writeText(texte); $('#sig-etat').textContent = '✔ Rapport copié : collez-le dans votre e-mail.'; }
+    catch { const t = $('#sig-diag'); t.focus(); t.select(); document.execCommand('copy'); $('#sig-etat').textContent = '✔ Rapport technique sélectionné et copié.'; }
+  };
   $('#vider').onclick = () => { if (confirm('Tout effacer de cette page (bulletins, codes, décisions) ?')) location.reload(); };
   document.querySelectorAll('.param').forEach(i => i.addEventListener('change', afficherAnalyses));
   $('#exp-zip').onclick = () => { if (exportPossible()) telecharger(`bulletins-pseudonymises-${horodatage()}.zip`, M.zip(fichiersExport())); };

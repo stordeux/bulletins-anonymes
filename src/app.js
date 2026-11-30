@@ -15,6 +15,78 @@
 
   if (typeof pdfjsLib !== 'undefined') pdfjsLib.GlobalWorkerOptions.workerSrc = '';
 
+  // ------------------------------------------------------------------ signalement de problème
+  // Les erreurs techniques sont gardées en mémoire pour le rapport (jamais envoyées seules).
+  const VERSION = document.querySelector('meta[name="version"]')?.content || '?';
+  const ADRESSE = 'sebastien.tordeux@inria.fr';
+  const erreursJs = [];
+  window.addEventListener('error', e => erreursJs.push(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno}:${e.colno})`));
+  window.addEventListener('unhandledrejection', e => erreursJs.push('Promesse rejetée : ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+
+  // Retire du texte tout ce qui pourrait identifier quelqu'un : noms et prénoms de la table,
+  // noms des fichiers déposés (ils contiennent souvent le nom de l'élève).
+  function anonymiserRapport(t) {
+    let s = String(t);
+    etat.fichiers.forEach((f, i) => { s = s.split(f).join(`[fichier ${i + 1}]`); });
+    if (etat.table) {
+      const mots = new Set();
+      for (const e of Object.values(etat.table.eleves)) (e.nom || '').split(/[\s'’-]+/).forEach(w => w.length >= 3 && mots.add(w));
+      for (const p of Object.values(etat.table.profs)) (p.nom || '').replace(/^(M\.|Mme|MME|Mlle|Mr)\s*/, '').split(/[\s'’-]+/).forEach(w => w.length >= 3 && mots.add(w));
+      for (const m of Object.keys(etat.table.mots || {})) mots.add(m);
+      const sansAcc = x => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      for (const w of [...mots].sort((a, b) => b.length - a.length)) {
+        const re = new RegExp(`(?<![\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'giu');
+        s = s.replace(re, '[NOM]');
+        // même mot sans accent
+        const w2 = sansAcc(w);
+        if (w2 !== w.toLowerCase()) s = s.replace(new RegExp(`(?<![\\p{L}])${w2.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'giu'), '[NOM]');
+      }
+    }
+    return s;
+  }
+
+  function rapportTechnique() {
+    const bs = etat.bulletins || [];
+    const l = [
+      `Bulletins anonymes ${VERSION}`,
+      `Navigateur : ${navigator.userAgent}`,
+      `Langue : ${navigator.language} ; écran : ${screen.width}×${screen.height}`,
+      `Fichiers lus : ${etat.fichiers.length} ; bulletins retenus : ${bs.filter(b => b.eleve).length} ; fusions : ${etat.fusions}`,
+    ];
+    if (etat.erreurs.length) l.push('', 'Fichiers illisibles :', ...etat.erreurs.map(e => '  - ' + e));
+    const pb = bs.filter(b => b.alertes.length || !b.matieres.length);
+    if (pb.length) l.push('', 'Bulletins avec alertes :', ...pb.map(b => `  - ${b.fichier} : ${b.alertes.join(' ')} | période ${b.periode || '?'} | ${b.matieres.length} matières, ${b.matieres.filter(m => m.moyEleve != null).length} notes, ${b.matieres.filter(m => m.appreciation).length} appréciations | en-têtes : ${(b.diagnostic?.entetes || []).join(' ; ')}`));
+    // une mise en page par type d'en-têtes rencontré (utile pour adapter la lecture)
+    const formats = new Map();
+    for (const b of bs) {
+      const k = (b.diagnostic?.colonnes || []).join(',') || '(aucune colonne)';
+      if (!formats.has(k)) formats.set(k, { n: 0, ex: b });
+      formats.get(k).n++;
+    }
+    l.push('', 'Mises en page rencontrées :', ...[...formats.entries()].map(([k, v]) => `  - ${v.n} bulletin(s) : colonnes ${k} | titre « ${v.ex.diagnostic?.titre || '?'} » | en-têtes : ${(v.ex.diagnostic?.entetes || []).join(' ; ')}`));
+    if (erreursJs.length) l.push('', 'Erreurs JavaScript :', ...erreursJs.slice(-10).map(e => '  - ' + e));
+    if (etat.res) l.push('', `Contrôle : ${etat.res.fuites.length} nom(s) restant(s), ${etat.res.suspects.length} mot(s) suspect(s) non examiné(s)`);
+    return anonymiserRapport(l.join('\n'));
+  }
+
+  function majCourriel() {
+    const desc = anonymiserRapport($('#sig-texte').value.trim());
+    const corps = `Bonjour,\n\nProblème rencontré avec Bulletins anonymes :\n${desc || '(décrivez le problème ici)'}\n\n--- Rapport technique (aucun nom, aucune note, aucune appréciation) ---\n${$('#sig-diag').value}\n`;
+    // les liens mailto sont limités en longueur : au-delà, le rapport est à coller depuis le presse-papiers
+    const max = 1800;
+    const corpsLien = corps.length > max ? corps.slice(0, max) + '\n[… rapport tronqué : collez le rapport complet copié par le bouton « Copier le rapport »]' : corps;
+    $('#sig-mail').href = `mailto:${ADRESSE}?subject=${encodeURIComponent(`Bulletins anonymes ${VERSION} : signalement`)}&body=${encodeURIComponent(corpsLien)}`;
+    return corps;
+  }
+
+  function ouvrirSignalement() {
+    const s = $('#signalement');
+    s.hidden = false;
+    $('#sig-diag').value = rapportTechnique();
+    majCourriel();
+    s.scrollIntoView({ behavior: 'smooth' });
+  }
+
   // ------------------------------------------------------------------ étape 1 : lecture
   async function lirePdf(fichier) {
     const data = new Uint8Array(await fichier.arrayBuffer());
@@ -92,6 +164,7 @@
       (etat.fusions ? `, dont ${etat.fusions} fusion(s) (même élève et même période dans plusieurs fichiers : notes + compétences, ou doublon)` : '') + '.</p>';
     if (etat.erreurs.length) h += `<div class="alerte"><strong>Fichiers illisibles :</strong><ul>${etat.erreurs.map(e => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
     if (alertes.length) h += `<div class="alerte"><strong>À vérifier :</strong><ul>${alertes.map(b => `<li>${esc(b.fichier)} : ${esc(b.alertes.join(' '))}</li>`).join('')}</ul></div>`;
+    if (alertes.length || etat.erreurs.length) h += `<p>Un bulletin est mal lu ? <button class="signaler">Signaler le problème</button></p>`;
     h += `<details><summary>Détail des bulletins lus (codes seulement)</summary><div class="defile"><table><thead><tr><th>Code</th><th>Classe</th><th>Année</th><th>Période</th><th>Matières</th><th>Notes</th><th>Niveaux de compétences</th><th>Appréciations</th><th>Avis du conseil</th></tr></thead><tbody>` +
       etat.res.bulletins.map(b => `<tr><td>${esc(b.eleve)}</td><td>${esc(b.classe)}</td><td>${esc(b.annee)}</td><td>${esc(b.periode)}</td><td>${b.matieres.length}</td><td>${b.matieres.filter(m => m.moyEleve != null).length}</td><td>${b.matieres.filter(m => m.position != null).length}</td><td>${b.matieres.filter(m => m.appreciation).length}</td><td>${b.avis ? 'oui' : '—'}</td></tr>`).join('') +
       '</tbody></table></div></details>';
@@ -414,6 +487,14 @@
   zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('survol'); ajouterFichiers(e.dataTransfer.files); });
   $('#choix').addEventListener('change', e => { ajouterFichiers(e.target.files); e.target.value = ''; });
   $('#choix-table').addEventListener('change', e => { if (e.target.files[0]) importerTable(e.target.files[0]); e.target.value = ''; });
+  document.addEventListener('click', ev => { if (ev.target.closest('.signaler')) ouvrirSignalement(); });
+  $('#sig-texte').addEventListener('input', majCourriel);
+  $('#sig-diag').addEventListener('input', majCourriel);
+  $('#sig-copier').onclick = async () => {
+    const texte = majCourriel();
+    try { await navigator.clipboard.writeText(texte); $('#sig-etat').textContent = '✔ Rapport copié : collez-le dans votre e-mail.'; }
+    catch { const t = $('#sig-diag'); t.focus(); t.select(); document.execCommand('copy'); $('#sig-etat').textContent = '✔ Rapport technique sélectionné et copié.'; }
+  };
   $('#vider').onclick = () => { if (confirm('Tout effacer de cette page (bulletins, codes, décisions) ?')) location.reload(); };
   document.querySelectorAll('.param').forEach(i => i.addEventListener('change', afficherAnalyses));
   $('#exp-zip').onclick = () => { if (exportPossible()) telecharger(`bulletins-pseudonymises-${horodatage()}.zip`, M.zip(fichiersExport())); };

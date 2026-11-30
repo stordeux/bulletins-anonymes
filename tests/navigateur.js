@@ -46,6 +46,9 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
   console.log('Profs :', await evaluer("document.querySelectorAll('#table-profs tbody tr').length"));
   console.log('Contrôle :', await evaluer("document.querySelector('#suspects').innerText.slice(0,300)"));
   console.log('Sections d\'analyse :', await evaluer("[...document.querySelectorAll('#analyses h3')].map(h=>h.innerText).join(' | ')"));
+  // rapport de signalement (pour vérifier qu'il ne contient aucun nom réel)
+  await evaluer("document.querySelector('footer .signaler').click()"); await pause(300);
+  fs.writeFileSync(path.join(sortie, 'signalement.txt'), await evaluer("document.querySelector('#sig-diag').value + '\\n' + decodeURIComponent(document.querySelector('#sig-mail').getAttribute('href'))"));
   const png = await envoyer('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
   fs.writeFileSync(path.join(sortie, 'ecran.png'), Buffer.from(png.result.data, 'base64'));
   await evaluer("document.querySelector('#exp-zip').click()");
