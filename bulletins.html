@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Interdit toute connexion réseau : la page ne peut rien envoyer ni rien charger. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<meta name="version" content="1.1.0">
+<meta name="version" content="1.1.1">
 <title>Bulletins anonymes</title>
 <style id="css-rapport">
 :root { --encre: #1f2328; --doux: #57606a; --fond: #ffffff; --carte: #f6f8fa; --bord: #d0d7de; --accent: #1a5fb4;
@@ -144,7 +144,7 @@ footer { color: var(--doux); font-size: .85rem; border-top: 1px solid var(--bord
 
 <footer>
   <p><button id="vider">Tout effacer</button> — ou fermez simplement l'onglet : rien n'est enregistré. <button class="signaler">Signaler un problème</button></p>
-  <p>Bulletins anonymes 1.1.0 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
+  <p>Bulletins anonymes 1.1.1 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
 </footer>
 </main>
 
@@ -578,6 +578,15 @@ const Moteur = (() => {
   // Lit tout un PDF : liste de pages (chacune = liste d'éléments) -> liste de bulletins.
   function lireDocument(pages, nomFichier) {
     const res = [];
+    // PDF scanné (photocopieuse, photo) : des images de pages, sans aucun texte à lire
+    if (pages.every(els => els.length === 0)) {
+      const b = lirePage([]);
+      b.alertes.length = 0;
+      b.alertes.push(`PDF scanné (${pages.length} page${pages.length > 1 ? 's' : ''} en image, aucun texte) : il ne peut pas être lu. ` +
+        'Demandez le bulletin exporté directement depuis Pronote (impression en PDF), pas une copie scannée.');
+      b.scanne = true; b.fichier = nomFichier;
+      return [b];
+    }
     for (const els of pages) {
       const b = lirePage(els);
       if (!b.eleve && res.length) {          // page de suite : on ajoute les matières au bulletin précédent

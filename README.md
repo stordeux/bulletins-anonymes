@@ -1,0 +1,94 @@
+# Bulletins anonymes
+
+Analyse de bulletins scolaires **Pronote** après pseudonymisation (élèves → E1, E2… ; professeurs → P1, P2…), pour repérer d'éventuels biais, notamment entre filles et garçons, et aider les équipes pédagogiques à faire évoluer leurs pratiques.
+
+- **Aucune IA** : la lecture des PDF repose sur des règles fixes, les analyses sur des statistiques classiques. Le résultat est vérifiable et reproductible.
+- **Aucune donnée ne quitte l'ordinateur** : tout se passe dans le navigateur, et la page interdit techniquement toute connexion réseau (règle de sécurité « Content-Security-Policy »).
+- **Rien à installer** : une seule page HTML, qui fonctionne hors ligne.
+
+## Télécharger
+
+**Dernière version :** https://github.com/stordeux/bulletins-anonymes/releases/latest/download/BulletinsAnonymes.zip
+
+## Installer
+
+### Windows, sans droits administrateur
+
+1. Faites un clic droit sur `BulletinsAnonymes.zip`, puis « Extraire tout ».
+2. Double-cliquez sur `installer.cmd`. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
+3. Un raccourci « Bulletins anonymes » apparaît sur le Bureau et dans le menu Démarrer.
+
+L'appli est copiée dans `%LOCALAPPDATA%\Programs\BulletinsAnonymes`. Pour la retirer, lancez `desinstaller.cmd` dans ce dossier.
+
+### Sans installation (Windows, Mac, Linux)
+
+Ouvrez le fichier `bulletins.html` de l'archive dans Firefox, Chrome ou Edge.
+
+## Utiliser
+
+1. **Exporter les bulletins depuis Pronote en PDF** : bulletins de notes, bulletins ou bilans de compétences, au collège comme au lycée. Il faut le PDF produit par Pronote : un bulletin **scanné** (photocopieuse, photo) ne contient pas de texte et ne peut pas être lu. L'appli le signale.
+2. **Déposer les PDF** dans la page. Pour des comparaisons filles / garçons qui ont un sens, il faut au moins une classe entière.
+3. **Vérifier les codes et le genre.** Le genre de l'élève est proposé d'après le prénom (statistiques publiques de l'INSEE) et les accords des appréciations ; à corriger si besoin.
+4. **Contrôler les textes.** Les noms sont remplacés partout, avec ou sans accent. L'appli montre ensuite les mots qui pourraient encore être des noms : prénom mal orthographié, frère ou sœur, lieu.
+5. **Lire les analyses** :
+   - notes des filles et des garçons, par matière et par professeur, en moyenne brute ou en écart à la moyenne de la classe ;
+   - niveaux de compétences ;
+   - vocabulaire des appréciations (effort, capacités, comportement, participation…), y compris à note égale ;
+   - mentions, orientation, élèves à suivre.
+6. **Exporter** un .zip sans aucun nom. Il contient :
+   - `rapport.html` (lisible et imprimable) ;
+   - `bulletins-pseudonymises.html` ;
+   - `notes.csv`, `eleves.csv` et `competences.csv` (s'ouvrent dans Excel) ;
+   - `dictionnaire.html` (sens de chaque colonne) ;
+   - `donnees.json`.
+
+Pour retraiter plus tard d'autres bulletins avec les mêmes codes, téléchargez la **table de correspondance** (confidentielle) et rechargez-la à l'étape 1.
+
+Le mode d'emploi détaillé est dans `LISEZMOI.html`.
+
+## Données personnelles (RGPD)
+
+- Traitement 100 % local ; rien n'est conservé à la fermeture de l'onglet.
+- Minimisation : ne sont pas repris la date de naissance, l'INE, l'adresse de l'établissement et les signatures.
+- **Pseudonymisation, pas anonymisation** : les fichiers exportés restent des données personnelles. Diffusez-les seulement aux personnes concernées, et informez le DPO avant un usage en établissement.
+- Un écart entre filles et garçons n'est pas à lui seul une preuve de discrimination : c'est un point de départ pour la discussion en équipe.
+
+## Signaler un problème
+
+Utilisez le bouton **« Signaler un problème »** en bas de la page. Il prépare un rapport technique sans aucune donnée personnelle et ouvre un e-mail vers l'auteur, que vous relisez et envoyez vous-même. Ne joignez jamais de bulletin.
+
+## Validation
+
+Le parcours utilisateur complet (20 vérifications) est testé sur une classe fictive de 24 élèves, avec des noms accentués et deux mises en page Pronote :
+
+| Système | Navigateurs |
+|---|---|
+| Windows 11 | Chrome, Edge, Firefox |
+| Ubuntu 26.04 | Firefox, Chromium |
+
+Windows 10 et Mac (Safari) n'ont pas encore été testés.
+
+## Pour la maintenance
+
+| Dossier | Contenu |
+|---|---|
+| `src/moteur.js` | lecture des PDF (positions, couleurs des compétences), pseudonymisation, statistiques, exports |
+| `src/app.js`, `src/page.html` | interface |
+| `src/prenoms.js` | prénoms INSEE, produits par `outils/prenoms_insee.py` |
+| `outils/` | `construire.js` (page unique), `paquet.js` (archive), `verifier-noms.js` (contrôle avant push) |
+| `installeur/` | `installer.cmd`, `desinstaller.cmd`, licences des tiers |
+| `tests/` | `unitaires.js`, `tester.js`, `navigateur.js`, `faux_bulletins.py`, `parcours.js` |
+
+```
+cd outils && npm install && cd ..       # pdf.js 3.11.174
+node outils/construire.js               # produit bulletins.html
+node outils/paquet.js                   # produit dist/BulletinsAnonymes.zip
+node tests/unitaires.js
+python tests/faux_bulletins.py faux && node tests/parcours.js chrome faux sortie
+```
+
+## Licence
+
+© 2026 Sébastien Tordeux, tous droits réservés. L'utilisation gratuite de l'application telle qu'elle est distribuée est autorisée. La modification et la redistribution nécessitent l'accord de l'auteur (voir `LICENCE.txt`).
+
+Composants tiers : pdf.js (Mozilla, licence Apache 2.0) et fichier des prénoms de l'INSEE (Licence Ouverte 2.0).

@@ -372,6 +372,15 @@ const Moteur = (() => {
   // Lit tout un PDF : liste de pages (chacune = liste d'éléments) -> liste de bulletins.
   function lireDocument(pages, nomFichier) {
     const res = [];
+    // PDF scanné (photocopieuse, photo) : des images de pages, sans aucun texte à lire
+    if (pages.every(els => els.length === 0)) {
+      const b = lirePage([]);
+      b.alertes.length = 0;
+      b.alertes.push(`PDF scanné (${pages.length} page${pages.length > 1 ? 's' : ''} en image, aucun texte) : il ne peut pas être lu. ` +
+        'Demandez le bulletin exporté directement depuis Pronote (impression en PDF), pas une copie scannée.');
+      b.scanne = true; b.fichier = nomFichier;
+      return [b];
+    }
     for (const els of pages) {
       const b = lirePage(els);
       if (!b.eleve && res.length) {          // page de suite : on ajoute les matières au bulletin précédent
