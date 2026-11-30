@@ -537,6 +537,7 @@ const Moteur = (() => {
     while ((m = re.exec(texte))) {
       const mot = m[1].replace(/['’-]+$/, '');
       if (/^[EP]\d+$/.test(mot) || SIGLES.has(cle(mot))) continue;
+      if (texte[m.index - 1] === '[' && texte[m.index + m[1].length] === ']') continue;  // [NOM], [LIEU] : déjà remplacés
       const avant = texte.slice(0, m.index).trimEnd();
       const debutPhrase = !avant || /[.!?:;…«"(]$/.test(avant) || /\b(CNED|^)$/.test(avant);
       const toutMaj = mot.length >= 3 && estMajuscules(mot);

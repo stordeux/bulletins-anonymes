@@ -131,7 +131,7 @@ footer { color: var(--doux); font-size: .85rem; border-top: 1px solid var(--bord
 
 <footer>
   <p><button id="vider">Tout effacer</button> — ou fermez simplement l'onglet : rien n'est enregistré.</p>
-  <p>Bulletins anonymes 1.0.0 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
+  <p>Bulletins anonymes 1.0.1 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
 </footer>
 </main>
 
@@ -730,6 +730,7 @@ const Moteur = (() => {
     while ((m = re.exec(texte))) {
       const mot = m[1].replace(/['’-]+$/, '');
       if (/^[EP]\d+$/.test(mot) || SIGLES.has(cle(mot))) continue;
+      if (texte[m.index - 1] === '[' && texte[m.index + m[1].length] === ']') continue;  // [NOM], [LIEU] : déjà remplacés
       const avant = texte.slice(0, m.index).trimEnd();
       const debutPhrase = !avant || /[.!?:;…«"(]$/.test(avant) || /\b(CNED|^)$/.test(avant);
       const toutMaj = mot.length >= 3 && estMajuscules(mot);

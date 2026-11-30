@@ -1,0 +1,185 @@
+// Parcours utilisateur complet de bulletins.html, dans un vrai navigateur sans fenêtre, sur les
+// faux bulletins de tests/faux_bulletins.py. Navigateurs : chrome, edge (protocole DevTools),
+// firefox (WebDriver BiDi). Tout est local : la page ne fait aucune connexion.
+// Usage : node tests/parcours.js <chrome|edge|firefox> <dossier des faux bulletins> <dossier de sortie>
+const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
+const [nav, faux, sortie0] = process.argv.slice(2);
+const sortie = path.resolve(sortie0, nav);
+const EXE = {
+  chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  firefox: 'C:/Program Files/Mozilla Firefox/firefox.exe',
+}[nav];
+const PAGE = 'file:///' + path.resolve(__dirname, '..', 'bulletins.html').replace(/\\/g, '/');
+const pause = ms => new Promise(r => setTimeout(r, ms));
+const pdfs = d => fs.readdirSync(d).filter(f => f.endsWith('.pdf')).map(f => path.resolve(d, f));
+const resultats = [];
+const verifier = (nom, ok, detail = '') => { resultats.push({ nom, ok }); console.log(`${ok ? 'OK  ' : 'ÉCHEC'} ${nom}${detail ? ' — ' + detail : ''}`); };
+
+// ------------------------------------------------------------------ pilotes
+async function piloteCdp(port) {
+  let cibles;
+  for (let i = 0; i < 60; i++) { try { cibles = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if (cibles.some(c => c.type === 'page')) break; } catch { } await pause(250); }
+  const ws = new WebSocket(cibles.find(c => c.type === 'page').webSocketDebuggerUrl);
+  await new Promise(r => ws.onopen = r);
+  let id = 0; const att = new Map(), journal = [];
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.id && att.has(m.id)) { att.get(m.id)(m); att.delete(m.id); return; }
+    if (m.method === 'Runtime.exceptionThrown') journal.push('EXCEPTION ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') journal.push('ERREUR ' + m.params.args.map(a => a.value ?? a.description).join(' '));
+    if (m.method === 'Network.requestWillBeSent' && !/^(file|data|blob):/.test(m.params.request.url)) journal.push('RÉSEAU ' + m.params.request.url);
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') journal.push('LOG ' + m.params.entry.text);
+  };
+  const env = (method, params = {}) => new Promise(r => { const i = ++id; att.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  for (const d of ['Runtime', 'Log', 'Page', 'Network', 'DOM']) await env(d + '.enable');
+  await env('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: sortie });
+  return {
+    journal,
+    async aller(url) { await env('Page.navigate', { url }); await pause(1500); },
+    async eval(expr) { const r = await env('Runtime.evaluate', { expression: `JSON.stringify((() => { ${expr} })())`, returnByValue: true, awaitPromise: true }); const v = r.result?.result?.value; return v === undefined ? undefined : JSON.parse(v); },
+    async fichiers(sel, files) {
+      const doc = await env('DOM.getDocument'); const n = await env('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector: sel });
+      await env('DOM.setFileInputFiles', { nodeId: n.result.nodeId, files });
+    },
+    fermer() { ws.close(); },
+  };
+}
+
+async function piloteBidi(port) {
+  let ws;
+  for (let i = 0; i < 80; i++) { try { ws = new WebSocket(`ws://127.0.0.1:${port}/session`); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; }); break; } catch { ws = null; await pause(300); } }
+  let id = 0; const att = new Map(), journal = [];
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.id && att.has(m.id)) { att.get(m.id)(m); att.delete(m.id); return; }
+    if (m.method === 'log.entryAdded' && m.params.level === 'error') journal.push('ERREUR ' + m.params.text);
+    if (m.method === 'network.beforeRequestSent' && !/^(file|data|blob|about|resource|chrome):/.test(m.params.request.url)) journal.push('RÉSEAU ' + m.params.request.url);
+  };
+  const env = (method, params = {}) => new Promise(r => { const i = ++id; att.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  await env('session.new', { capabilities: {} });
+  await env('session.subscribe', { events: ['log.entryAdded', 'network.beforeRequestSent'] });
+  const ctx = (await env('browsingContext.getTree', {})).result.contexts[0].context;
+  return {
+    journal,
+    async aller(url) { await env('browsingContext.navigate', { context: ctx, url, wait: 'complete' }); await pause(1500); },
+    async eval(expr) {
+      const r = await env('script.evaluate', { expression: `JSON.stringify((() => { ${expr} })())`, target: { context: ctx }, awaitPromise: true });
+      if (r.result?.type === 'exception') { journal.push('EXCEPTION ' + r.result.exceptionDetails.text); return undefined; }
+      const v = r.result?.result?.value; return v === undefined ? undefined : JSON.parse(v);
+    },
+    async fichiers(sel, files) {
+      const r = await env('script.evaluate', { expression: `document.querySelector(${JSON.stringify(sel)})`, target: { context: ctx }, awaitPromise: false, resultOwnership: 'root' });
+      const res = await env('input.setFiles', { context: ctx, element: { sharedId: r.result.result.sharedId }, files });
+      if (res.error) journal.push('setFiles : ' + res.message);
+    },
+    fermer() { ws.close(); },
+  };
+}
+
+// ------------------------------------------------------------------ parcours
+(async () => {
+  fs.rmSync(sortie, { recursive: true, force: true }); fs.mkdirSync(sortie, { recursive: true });
+  const profil = path.join(sortie, 'profil'); fs.mkdirSync(profil);
+  const port = { chrome: 9341, edge: 9342, firefox: 9343 }[nav];
+  let proc;
+  if (nav === 'firefox') {
+    fs.writeFileSync(path.join(profil, 'user.js'), [
+      ['browser.download.folderList', 2], ['browser.download.dir', sortie], ['browser.download.useDownloadDir', true],
+      ['browser.download.always_ask_before_handling_new_types', false], ['browser.helperApps.neverAsk.saveToDisk', 'application/zip,application/json,text/html,text/csv'],
+      ['browser.download.manager.showWhenStarting', false], ['browser.shell.checkDefaultBrowser', false], ['datareporting.policy.dataSubmissionEnabled', false],
+      ['toolkit.telemetry.enabled', false], ['app.update.enabled', false], ['browser.startup.homepage_override.mstone', 'ignore'],
+    ].map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
+    proc = spawn(EXE, ['--headless', '--no-remote', '--profile', profil, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' });
+  } else {
+    proc = spawn(EXE, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+  }
+  const p = nav === 'firefox' ? await piloteBidi(port) : await piloteCdp(port);
+  const noms = JSON.parse(fs.readFileSync(path.join(faux, 'noms.json'), 'utf8'));
+  const attendre = async (expr, s = 120) => { for (let i = 0; i < s * 4; i++) { if (await p.eval(expr)) return true; await pause(250); } return false; };
+  const telecharges = () => fs.readdirSync(sortie).filter(f => /\.(zip|json)$/.test(f));
+  const attendreFichier = async motif => { for (let i = 0; i < 80; i++) { const f = telecharges().find(x => motif.test(x)); if (f && fs.statSync(path.join(sortie, f)).size > 0) return f; await pause(250); } return null; };
+  const t0 = Date.now();
+  try {
+    // 1. ouverture
+    await p.aller(PAGE);
+    verifier('1. La page s\'ouvre', await p.eval("return document.title") === 'Bulletins anonymes');
+    await p.eval("window.confirm = () => true; window.alert = m => console.error('ALERTE ' + m); return 1");
+
+    // 2. dépôt des bulletins du 1er trimestre
+    await p.fichiers('#choix', pdfs(path.join(faux, 'T1')));
+    const lu = await attendre("return !document.querySelector('#etape4').hidden && document.querySelector('#progression').hidden");
+    const resume = await p.eval("return document.querySelector('#resume-lecture p')?.innerText");
+    verifier('2. Lecture des 24 bulletins du T1', lu && /24 bulletin/.test(resume || ''), resume);
+
+    // 3. codes et genres
+    const eleves = await p.eval("return [...document.querySelectorAll('#table-eleves tbody tr')].map(r => ({ code: r.cells[0].innerText, nom: r.cells[1].innerText, genre: r.cells[2].querySelector('select').value }))");
+    const faux_g = noms.eleves.filter(([n, g]) => (eleves.find(e => e.nom === n) || {}).genre !== g);
+    verifier('3. Genre proposé juste pour les 24 élèves (dont Camille, Dominique)', eleves.length === 24 && !faux_g.length, faux_g.map(x => x[0]).join(', '));
+    verifier('3b. Noms accentués lus correctement', ['ŒUVRARD Léonie', "D'ALMEIDA Anaïs", 'GARCÍA Iñaki', 'FRANÇOIS Gaëtan'].every(n => eleves.some(e => e.nom === n)));
+    await p.eval("const s = [...document.querySelectorAll('#table-eleves tbody tr')].find(r => r.cells[1].innerText === 'ROUSSEL Dominique').querySelector('select'); s.value = 'F'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1");
+    await pause(300);
+    const modif = await p.eval("const r = [...document.querySelectorAll('#table-eleves tbody tr')].find(r => r.cells[1].innerText === 'ROUSSEL Dominique'); return [r.cells[2].querySelector('select').value, r.cells[3].innerText]");
+    verifier('3c. Correction manuelle du genre prise en compte', modif[0] === 'F' && /main/.test(modif[1]), modif.join(' / '));
+    await p.eval("const s = [...document.querySelectorAll('#table-eleves tbody tr')].find(r => r.cells[1].innerText === 'ROUSSEL Dominique').querySelector('select'); s.value = 'G'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1");
+    await pause(300);
+
+    // 4. contrôle des textes
+    const susp = await p.eval("return [...document.querySelectorAll('#suspects tbody tr')].map(r => r.cells[0].innerText)");
+    verifier('4. Mots suspects = les 2 pièges (Margaux, TARDIEU)', JSON.stringify([...susp].sort()) === JSON.stringify(['Margaux', 'TARDIEU']), susp.join(', '));
+    await p.eval("document.querySelectorAll('#suspects select[data-mot]').forEach(s => { s.value = '[NOM]'; }); document.querySelector('#appliquer-mots').click(); return 1");
+    await pause(500);
+    verifier('4b. Après décision : plus aucun mot suspect, aucun nom restant', await p.eval("const t = document.querySelector('#suspects').innerText; return /Plus aucun mot suspect/.test(t) && /aucun nom ni prénom/.test(t)"));
+
+    // 5. analyses
+    await p.eval("const s = document.querySelector('#f-periode'); s.value = 'T1'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1");
+    await pause(500);
+    const maths = await p.eval("const r = [...document.querySelectorAll('#analyses table tr')].find(r => r.cells[0] && r.cells[0].innerText === 'MATHEMATIQUES'); return r ? [...r.cells].map(c => c.innerText) : null");
+    verifier('5. Biais volontaire en maths détecté (écart F − G négatif, peu probable par hasard)', maths && /^-/.test(maths[5].replace('−', '-')) && /peu probable/.test(maths[8]), maths && maths.join(' | '));
+    const lex = await p.eval("const rows = [...document.querySelectorAll('#analyses table tr')]; const l = t => { const r = rows.find(r => r.cells[0] && r.cells[0].innerText.startsWith(t)); return r ? [parseInt(r.cells[1].innerText), parseInt(r.cells[2].innerText)] : null; }; return { effort: l('Effort'), capacites: l('Capacités'), comportement: l('Comportement') }");
+    verifier('5b. Vocabulaire : effort plus fréquent chez les filles, capacités et comportement chez les garçons',
+      lex.effort && lex.capacites && lex.effort[0] > lex.effort[1] && lex.capacites[1] > lex.capacites[0] && lex.comportement[1] > lex.comportement[0], JSON.stringify(lex));
+    verifier('5c. Les 6 sections d\'analyse sont affichées', (await p.eval("return document.querySelectorAll('#analyses h3').length")) >= 6);
+
+    // 6. vue des bulletins pseudonymisés
+    await p.eval("document.querySelector('#voir-bulletins').click(); return 1"); await pause(400);
+    const vue = await p.eval("return { n: document.querySelectorAll('#vue-bulletins article').length, texte: document.querySelector('#vue-bulletins').innerText }");
+    const fuiteVue = noms.noms.filter(n => new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(vue.texte));
+    verifier('6. Vue des 24 bulletins pseudonymisés, sans aucun nom', vue.n === 24 && !fuiteVue.length, fuiteVue.join(', '));
+
+    // 7. exports
+    await p.eval("document.querySelector('#exp-zip').click(); return 1");
+    const zip = await attendreFichier(/^bulletins-pseudonymises.*\.zip$/);
+    await p.eval("document.querySelector('#exp-table').click(); return 1");
+    const table1 = await attendreFichier(/^TABLE-CORRESPONDANCE.*\.json$/);
+    verifier('7. Téléchargement du .zip et de la table de correspondance', !!zip && !!table1, `${zip} ; ${table1}`);
+    let fuitesZip = ['zip absent'];
+    if (zip) {
+      const brut = fs.readFileSync(path.join(sortie, zip)).toString('utf8');
+      fuitesZip = noms.noms.filter(n => new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(brut));
+      const fichiersZip = [...brut.matchAll(/PK\x01\x02[\s\S]{42}([a-z\-]+\.(csv|json|html|txt))/g)].map(m => m[1]);
+      verifier('7b. Le .zip contient les 8 fichiers attendus', ['notes.csv', 'eleves.csv', 'competences.csv', 'donnees.json', 'rapport.html', 'dictionnaire.html', 'bulletins-pseudonymises.html', 'LISEZMOI.txt'].every(f => brut.includes(f)), fichiersZip.join(' '));
+    }
+    verifier('7c. Aucun nom réel (élève, prof, proche) dans le .zip', !fuitesZip.length, fuitesZip.join(', '));
+
+    // 8. nouvelle session : on efface tout, on reprend la table et on charge le T2
+    await p.eval("document.querySelector('#vider').click(); return 1"); await pause(1500);
+    await p.eval("window.confirm = () => true; return 1");
+    verifier('8. « Tout effacer » vide la page', await p.eval("return document.querySelector('#etape2').hidden && !document.querySelector('#resume-lecture').innerText"));
+    await p.fichiers('#choix-table', [path.join(sortie, table1)]); await pause(500);
+    verifier('8b. Table de correspondance rechargée', /24 élève/.test(await p.eval("return document.querySelector('#info-table').innerText") || ''));
+    await p.fichiers('#choix', pdfs(path.join(faux, 'T2')));
+    await attendre("return !document.querySelector('#etape4').hidden && document.querySelector('#progression').hidden");
+    const eleves2 = await p.eval("return [...document.querySelectorAll('#table-eleves tbody tr')].map(r => ({ code: r.cells[0].innerText, nom: r.cells[1].innerText }))");
+    const differents = eleves.filter(e => (eleves2.find(x => x.nom === e.nom) || {}).code !== e.code);
+    verifier('8c. T2 (autre mise en page) : mêmes codes qu\'au T1 pour les 24 élèves', eleves2.length === 24 && !differents.length, differents.map(e => e.nom).join(', '));
+    verifier('8d. Décisions de l\'étape 3 reprises (pas de nouveau mot suspect)', await p.eval("return /Plus aucun mot suspect/.test(document.querySelector('#suspects').innerText)"));
+  } catch (e) { verifier('Parcours sans erreur de pilotage', false, e.stack); }
+  const journal = p.journal.filter(l => !/ALERTE/.test(l) || true);
+  verifier('9. Ni erreur JavaScript, ni requête réseau', !journal.length, journal.slice(0, 8).join(' | '));
+  const ok = resultats.filter(r => r.ok).length;
+  console.log(`\n${nav} : ${ok}/${resultats.length} vérifications réussies en ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  p.fermer(); proc.kill();
+  await pause(500);
+  process.exit(ok === resultats.length ? 0 : 1);
+})();
