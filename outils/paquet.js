@@ -18,4 +18,7 @@ const fichiers = [
   const sortie = path.join(racine, 'dist', `BulletinsAnonymes-${version}.zip`);
   fs.writeFileSync(sortie, Buffer.from(await Moteur.zip(fichiers).arrayBuffer()));
   console.log(sortie, Math.round(fs.statSync(sortie).size / 1024), 'Ko');
+  // même archive sous un nom fixe : le lien …/releases/latest/download/BulletinsAnonymes.zip
+  // reste valable d'une version à l'autre
+  fs.copyFileSync(sortie, path.join(racine, 'dist', 'BulletinsAnonymes.zip'));
 })();
