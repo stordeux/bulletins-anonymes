@@ -59,7 +59,7 @@ Utilisez le bouton **« Signaler un problème »** en bas de la page. Il prépar
 
 ## Validation
 
-Le parcours utilisateur complet (23 vérifications) est testé sur une classe fictive de 24 élèves, avec des noms accentués et deux mises en page Pronote :
+Le parcours utilisateur complet (28 vérifications) est testé sur une classe fictive de 24 élèves, avec des noms accentués et deux mises en page Pronote :
 
 | Système | Navigateurs |
 |---|---|
