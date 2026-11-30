@@ -1,0 +1,12 @@
+Bulletins anonymes — composants de tiers inclus dans bulletins.html
+=====================================================================
+
+pdf.js 3.11.174 (lecture des PDF)
+  Copyright Mozilla Foundation
+  Licence Apache 2.0 : http://www.apache.org/licenses/LICENSE-2.0
+  Source : https://github.com/mozilla/pdf.js
+
+Fichier des prénoms (édition 2023, naissances 1995-2022)
+  Source : INSEE, https://www.insee.fr/fr/statistiques/7633685
+  Licence Ouverte / Open Licence (Etalab) 2.0 : réutilisation libre avec mention de la source.
+  Seule la part de filles par prénom est gardée ; elle sert à proposer un genre, toujours vérifié à la main.

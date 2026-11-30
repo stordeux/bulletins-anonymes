@@ -5,3 +5,4 @@ outils/package-lock.json
 *.zip
 TABLE-CORRESPONDANCE*
 SORTIES/
+dist/

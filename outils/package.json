@@ -1,7 +1,7 @@
 {
   "name": "outils",
   "version": "1.0.0",
-  "description": "",
+  "description": "Outils de construction de Bulletins anonymes",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
@@ -12,5 +12,6 @@
   "type": "commonjs",
   "dependencies": {
     "pdfjs-dist": "^3.11.174"
-  }
+  },
+  "versionAppli": "1.0.0"
 }
