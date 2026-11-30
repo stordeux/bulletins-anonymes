@@ -78,11 +78,33 @@ async function piloteBidi(port) {
   };
 }
 
+// WebKit (moteur de Safari) : piloté par Playwright, dont le chemin est donné par PLAYWRIGHT_CORE
+// (dossier node_modules/playwright-core). Utile pour approcher Safari depuis Linux.
+async function piloteWebkit() {
+  const { webkit } = require(process.env.PLAYWRIGHT_CORE);
+  const navigateur = await webkit.launch();
+  const ctx = await navigateur.newContext({ acceptDownloads: true });
+  const page = await ctx.newPage();
+  const journal = [];
+  page.on('pageerror', e => journal.push('EXCEPTION ' + e.message));
+  page.on('console', m => { if (m.type() === 'error') journal.push('ERREUR ' + m.text()); });
+  page.on('request', r => { if (!/^(file|data|blob|about):/.test(r.url())) journal.push('RÉSEAU ' + r.url()); });
+  page.on('download', d => d.saveAs(path.join(sortie, d.suggestedFilename())));
+  return {
+    journal,
+    async aller(url) { await page.goto(url); await pause(1000); },
+    async eval(expr) { const v = await page.evaluate(`JSON.stringify((() => { ${expr} })())`); return v === undefined ? undefined : JSON.parse(v); },
+    async fichiers(sel, files) { await page.setInputFiles(sel, files); },
+    fermer() { navigateur.close(); },
+    kill() { },
+  };
+}
+
 // ------------------------------------------------------------------ parcours
 (async () => {
   fs.rmSync(sortie, { recursive: true, force: true }); fs.mkdirSync(sortie, { recursive: true });
   const profil = path.join(sortie, 'profil'); fs.mkdirSync(profil);
-  const port = { chrome: 9341, edge: 9342, firefox: 9343 }[nav];
+  const port = { chrome: 9341, edge: 9342, firefox: 9343, webkit: 0 }[nav];
   let proc;
   if (nav === 'firefox') {
     fs.writeFileSync(path.join(profil, 'user.js'), [
@@ -92,10 +114,12 @@ async function piloteBidi(port) {
       ['toolkit.telemetry.enabled', false], ['app.update.enabled', false], ['browser.startup.homepage_override.mstone', 'ignore'],
     ].map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
     proc = spawn(EXE, ['--headless', '--no-remote', '--profile', profil, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' });
+  } else if (nav === 'webkit') {
+    proc = { kill() { } };
   } else {
-    proc = spawn(EXE, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+    proc = spawn(EXE, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check', ...(process.env.NAV_ARGS || '').split(' ').filter(Boolean), 'about:blank'], { stdio: 'ignore' });
   }
-  const p = nav === 'firefox' ? await piloteBidi(port) : await piloteCdp(port);
+  const p = nav === 'firefox' ? await piloteBidi(port) : nav === 'webkit' ? await piloteWebkit() : await piloteCdp(port);
   const noms = JSON.parse(fs.readFileSync(path.join(faux, 'noms.json'), 'utf8'));
   const attendre = async (expr, s = 120) => { for (let i = 0; i < s * 4; i++) { if (await p.eval(expr)) return true; await pause(250); } return false; };
   const telecharges = () => fs.readdirSync(sortie).filter(f => /\.(zip|json)$/.test(f));
