@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Interdit toute connexion réseau : la page ne peut rien envoyer ni rien charger. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<meta name="version" content="1.1.2">
+<meta name="version" content="1.2.0">
 <title>Bulletins anonymes</title>
 <style id="css-rapport">
 :root { --encre: #1f2328; --doux: #57606a; --fond: #ffffff; --carte: #f6f8fa; --bord: #d0d7de; --accent: #1a5fb4;
@@ -42,6 +42,8 @@ tr.pale td { color: #8b949e; }
 .bulletin { border: 1px solid var(--bord); border-radius: 8px; padding: .2rem 1rem .6rem; margin: 1rem 0; break-inside: avoid; }
 .bulletin h3 { margin-top: .6rem; }
 textarea { width: 100%; font: .85rem/1.4 ui-monospace, Consolas, monospace; padding: .5rem; border: 1px solid var(--bord); border-radius: 6px; margin: .3rem 0 .8rem; }
+button.lien-mot { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.conc mark { background: #fff3a3; padding: 0 .1rem; }
 code { background: var(--carte); padding: 0 .25rem; border-radius: 3px; }
 </style>
 <style>
@@ -144,7 +146,7 @@ footer { color: var(--doux); font-size: .85rem; border-top: 1px solid var(--bord
 
 <footer>
   <p><button id="vider">Tout effacer</button> — ou fermez simplement l'onglet : rien n'est enregistré. <button class="signaler">Signaler un problème</button></p>
-  <p>Bulletins anonymes 1.1.2 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
+  <p>Bulletins anonymes 1.2.0 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
 </footer>
 </main>
 
@@ -828,6 +830,9 @@ const Moteur = (() => {
 
   // ---------------------------------------------------------------- lexique des appréciations
   // Catégories de mots (racines, sans accents). Elles servent à compter, pas à juger.
+  // LISTE PAR DÉFAUT PROVISOIRE : établie par l'auteur de l'outil, non validée par des chercheurs.
+  // Elle est modifiable dans l'appli (definirCategories) ; l'analyse des spécificités et le
+  // concordancier permettent de la vérifier sans a priori.
   const CATEGORIES = {
     comportement: { titre: 'Comportement, discipline', racines: ['bavard', 'agite', 'agitation', 'dissip', 'turbul', 'bruy', 'insolen', 'perturb', 'impertin', 'distrai', 'dispers', 'inattenti', 'desinvol', 'comportement', 'excit', 'insupport', 'irrespect', 'bavardage', 'calme', 'sage'] },
     effort: { titre: 'Effort, sérieux, travail', racines: ['serieu', 'travail', 'regul', 'applique', 'application', 'consciencieu', 'studieu', 'assidu', 'effort', 'investi', 'implique', 'implication', 'rigoureu', 'rigueur', 'perseve', 'volontaire', 'motiv', 'soign', 'organis', 'bonne volonte'] },
@@ -836,12 +841,28 @@ const Moteur = (() => {
     eloge: { titre: 'Éloge, encouragement', racines: ['bravo', 'felicit', 'excellent', 'remarquable', 'continuez', 'continue', 'poursuiv', 'encourag', 'tres bon', 'tres bien', 'solide', 'satisfaisant'] },
     critique: { titre: 'Critique, insuffisance', racines: ['insuffisan', 'decevant', 'decoit', 'faible', 'difficulte', 'lacune', 'manque', 'fragile', 'inquiet', 'alarmant', 'attention', 'dommage', 'perfectible', 'irregul', 'passif', 'superficiel', 'trop peu', 'en baisse'] },
   };
-  const RE_CAT = Object.fromEntries(Object.entries(CATEGORIES).map(([k, c]) => [k, new RegExp(`(?<![a-z])(?:${c.racines.map(echapperRegex).join('|')})`, 'g')]));
+  const CATEGORIES_DEFAUT = JSON.parse(JSON.stringify(CATEGORIES));
+  const compilerCategories = () => Object.fromEntries(Object.entries(CATEGORIES).filter(([, c]) => c.racines.length)
+    .map(([k, c]) => [k, new RegExp(`(?<![a-z])(?:${c.racines.map(r => echapperRegex(sansAccents(r).toLowerCase().trim())).join('|')})`, 'g')]));
+  let RE_CAT = compilerCategories();
+  // Remplace les familles de mots (objet {cle: {titre, racines: [...]}}) ; null = liste par défaut.
+  // L'objet CATEGORIES est modifié sur place, pour que les autres modules voient la nouvelle liste.
+  function definirCategories(nouvelles) {
+    const src = nouvelles || CATEGORIES_DEFAUT;
+    for (const k of Object.keys(CATEGORIES)) delete CATEGORIES[k];
+    for (const [k, c] of Object.entries(src)) {
+      const cle = sansAccents(String(k)).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'famille';
+      CATEGORIES[cle] = { titre: String(c.titre || k), racines: (c.racines || []).map(r => String(r).trim()).filter(Boolean) };
+    }
+    RE_CAT = compilerCategories();
+    return CATEGORIES;
+  }
+  const estListeParDefaut = () => JSON.stringify(CATEGORIES) === JSON.stringify(CATEGORIES_DEFAUT);
 
   function analyseTexte(t) {
     const n = sansAccents(t || '').toLowerCase();
     const res = { mots: (t || '').split(/\s+/).filter(w => /\p{L}/u.test(w)).length, tu: /(?<![a-z])(tu|te|toi|ton|ta|tes|t')(?![a-z])/.test(n.replace(/’/g, "'")), vous: /(?<![a-z])(vous|votre|vos)(?![a-z])/.test(n) };
-    for (const [k, re] of Object.entries(RE_CAT)) res[k] = (n.match(re) || []).length;
+    for (const k of Object.keys(CATEGORIES)) res[k] = RE_CAT[k] ? (n.match(RE_CAT[k]) || []).length : 0;
     return res;
   }
 
@@ -981,6 +1002,78 @@ const Moteur = (() => {
     return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, n);
   }
 
+  // ---------------------------------------------------------------- spécificités (sans liste a priori)
+  // Mots outils exclus de l'analyse des spécificités (articles, pronoms, prépositions, auxiliaires).
+  const OUTILS = new Set(('le la les l un une des du de d au aux a à et ou mais donc or ni car que qu qui quoi dont où ce cet cette ces ' +
+    'se s sa son ses leur leurs il elle ils elles on nous vous je j tu te t toi me m moi lui y en ne n pas plus moins très tres trop ' +
+    'est sont été etre être avoir a ai as avons avez ont fait faire peut doit pour par sur sous dans avec sans entre vers chez ' +
+    'comme si aussi ainsi encore bien tout tous toute toutes votre vos ton ta tes mon ma mes notre nos même cela ça ceci').split(' '));
+  // Découpe une appréciation en mots (minuscules, élisions retirées, codes E1/P3/[NOM] exclus).
+  function motsDe(texte) {
+    return (texte || '').toLowerCase().replace(/[’']/g, "'")
+      .replace(/\b(?:[lsdjmntc]|qu|jusqu|lorsqu|puisqu)'/g, ' ')
+      .replace(/\[[a-z]+\]|\b[ep]\d+\b/g, ' ')
+      .match(/\p{L}[\p{L}-]*\p{L}|\p{L}/gu) || [];
+  }
+  // Probabilité qu'une loi du khi-deux à 1 degré de liberté dépasse x (p du test).
+  function pKhi2un(x) {
+    const z = Math.sqrt(Math.max(x, 0) / 2), t = 1 / (1 + 0.3275911 * z);
+    const erfc = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-z * z);
+    return Math.min(1, Math.max(0, erfc));
+  }
+  // Pour chaque mot : part des appréciations des filles et des garçons qui le contiennent, et test
+  // du rapport de vraisemblance G² (Dunning, 1993) sur le tableau 2×2 (contient / ne contient pas).
+  // Renvoie les mots sur-employés pour chaque genre, du plus au moins marqué.
+  function specificites(lignesNotes, { min = 3, seuil = 0.05, max = 40 } = {}) {
+    const N = { F: 0, G: 0 }, c = new Map();
+    for (const l of lignesNotes) {
+      if (!l.appreciation || (l.genre_eleve !== 'F' && l.genre_eleve !== 'G')) continue;
+      N[l.genre_eleve]++;
+      for (const w of new Set(motsDe(l.appreciation))) {
+        if (w.length < 3 || OUTILS.has(w)) continue;
+        const e = c.get(w) || { mot: w, F: 0, G: 0 };
+        e[l.genre_eleve]++; c.set(w, e);
+      }
+    }
+    if (!N.F || !N.G) return { N, F: [], G: [] };
+    const xlx = x => x > 0 ? x * Math.log(x) : 0;
+    const res = [];
+    for (const e of c.values()) {
+      if (e.F + e.G < min) continue;
+      const a = e.F, b = e.G, cc = N.F - a, d = N.G - b, n = N.F + N.G;
+      const g2 = 2 * (xlx(a) + xlx(b) + xlx(cc) + xlx(d) + xlx(n) - xlx(a + b) - xlx(cc + d) - xlx(a + cc) - xlx(b + d));
+      res.push({ mot: e.mot, nF: a, nG: b, partF: a / N.F, partG: b / N.G, g2: arrondi(g2, 2), p: arrondi(pKhi2un(g2), 4) });
+    }
+    const tri = (x, y) => y.g2 - x.g2;
+    return {
+      N,
+      F: res.filter(r => r.partF > r.partG && r.p < seuil).sort(tri).slice(0, max),
+      G: res.filter(r => r.partG > r.partF && r.p < seuil).sort(tri).slice(0, max),
+    };
+  }
+
+  // ---------------------------------------------------------------- concordancier
+  // Toutes les appréciations où apparaît un mot (ou un début de mot : « sérieu » trouve
+  // sérieux, sérieuse), sans tenir compte des accents ni des majuscules. Le texte est déjà
+  // pseudonymisé. Renvoie le contexte découpé en [avant, mot, après] pour l'affichage.
+  function concordance(lignesNotes, motif, { max = 300 } = {}) {
+    const m = sansAccents(String(motif || '')).toLowerCase().trim();
+    if (m.length < 2) return [];
+    const res = [];
+    for (const l of lignesNotes) {
+      const t = l.appreciation || '';
+      const n = sansAccents(t).toLowerCase();   // même longueur que t : les positions se correspondent
+      const re = new RegExp(`(?<![a-z0-9])${echapperRegex(m)}[a-z-]*`, 'g');
+      let x;
+      while ((x = re.exec(n))) {
+        res.push({ eleve: l.eleve, genre: l.genre_eleve, periode: l.periode, matiere: l.matiere, profs: l.profs, note: l.moyenne_eleve,
+          avant: t.slice(Math.max(0, x.index - 70), x.index), mot: t.slice(x.index, x.index + x[0].length), apres: t.slice(x.index + x[0].length, x.index + x[0].length + 70) });
+        if (res.length >= max) return res;
+      }
+    }
+    return res;
+  }
+
   // ---------------------------------------------------------------- exports
   function versCsv(lignes, colonnes) {
     if (!lignes.length) return '﻿';
@@ -1022,7 +1115,7 @@ const Moteur = (() => {
 
   return { elementsDepuisPdfjs, couleursCarres, lireDocument, lirePage, decouperNom, construireTable, pseudonymiser, verifierFuites,
     tableauNotes, tableauEleves, tableauCompetences, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
-    CATEGORIES, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
+    CATEGORIES, definirCategories, estListeParDefaut, specificites, concordance, motsDe, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
 })();
 
 if (typeof module !== 'undefined') module.exports = Moteur;
@@ -1374,8 +1467,18 @@ if (typeof module !== 'undefined') module.exports = Moteur;
     const lex = M.lexiqueParGenre(notes);
     const tranches = [['toutes notes', null], ['moyenne < 10', l => l.moyenne_eleve != null && l.moyenne_eleve < 10], ['10 à 14', l => l.moyenne_eleve != null && l.moyenne_eleve >= 10 && l.moyenne_eleve < 14], ['14 et plus', l => l.moyenne_eleve != null && l.moyenne_eleve >= 14]];
     const ligneLex = (titre, f, g, k) => `<tr><td>${titre}</td><td>${f && f.n ? pct(f[k], f.n) + ' %' : '—'}</td><td>${g && g.n ? pct(g[k], g.n) + ' %' : '—'}</td><td>${f && g && f.n && g.n ? signe(pct(f[k], f.n) - pct(g[k], g.n), 0) + ' pts' : '—'}</td></tr>`;
+    const defaut = M.estListeParDefaut();
     h += `<section><h3>4. Appréciations : les mots employés</h3>
-      <p class="aide">Part des appréciations qui contiennent au moins un mot de chaque famille (comptage de mots fixé à l'avance, sans IA). Les études sur les bulletins montrent souvent que l'on parle davantage d'effort et de sérieux pour les filles, de capacités et de comportement pour les garçons : ce tableau permet de le vérifier dans votre établissement. La liste des mots de chaque famille est dans le dictionnaire des données.</p>
+      <h4>4a. Familles de mots</h4>
+      <p class="aide">Part des appréciations qui contiennent au moins un mot de chaque famille (comptage de racines de mots, sans IA).
+      ${defaut ? `<strong>Liste par défaut, provisoire</strong> : établie par l'auteur de l'outil et non validée par des chercheurs. Elle sert de point de départ : vérifiez-la avec les spécificités (4b) et le concordancier (4c), et modifiez-la si besoin.`
+               : `<strong>Liste personnalisée</strong> (modifiée par l'utilisateur ; elle figure dans le dictionnaire des données).`}</p>
+      ${P.rapport ? '' : `<details id="edition-familles"><summary>Voir ou modifier les familles de mots</summary>
+        <p class="aide">Une ligne par famille : <code>Titre : racine, racine, …</code>. Une racine trouve tous les mots qui commencent par elle, sans tenir compte des accents (« serieu » trouve sérieux, sérieuse).</p>
+        <textarea id="familles-texte" rows="8">${esc(Object.values(M.CATEGORIES).map(c => `${c.titre} : ${c.racines.join(', ')}`).join('\n'))}</textarea>
+        <p><button id="familles-appliquer" class="principal">Appliquer</button> <button id="familles-defaut">Revenir à la liste par défaut</button>
+        <button id="familles-enregistrer">Enregistrer la liste (.txt)</button> <label class="bouton">Charger une liste (.txt)<input type="file" id="familles-charger" accept=".txt,text/plain"></label></p>
+      </details>`}
       <div class="defile"><table><thead><tr><th>Famille de mots</th><th>Filles</th><th>Garçons</th><th>Écart</th></tr></thead><tbody>
       <tr><td>Nombre d'appréciations</td><td>${lex.F ? lex.F.n : 0}</td><td>${lex.G ? lex.G.n : 0}</td><td></td></tr>
       <tr><td>Longueur moyenne (mots)</td><td>${lex.F ? fmt(lex.F.mots / lex.F.n, 1) : '—'}</td><td>${lex.G ? fmt(lex.G.mots / lex.G.n, 1) : '—'}</td><td></td></tr>
@@ -1387,7 +1490,25 @@ if (typeof module !== 'undefined') module.exports = Moteur;
       <div class="defile"><table><thead><tr><th>Tranche</th>${Object.values(M.CATEGORIES).map(c => `<th>${esc(c.titre)}<br><span class="petit">F / G</span></th>`).join('')}</tr></thead><tbody>
       ${tranches.map(([t, f]) => { const x = M.lexiqueParGenre(notes, f); return `<tr><td>${t} <span class="petit">(${x.F ? x.F.n : 0} F, ${x.G ? x.G.n : 0} G)</span></td>${Object.keys(M.CATEGORIES).map(k => `<td>${x.F && x.F.n ? pct(x.F[k], x.F.n) : '—'} / ${x.G && x.G.n ? pct(x.G[k], x.G.n) : '—'} %</td>`).join('')}</tr>`; }).join('')}
       </tbody></table></div>
-      <h4>Mots les plus fréquents</h4><div class="deux"><div><h5>Filles</h5><p class="mots">${M.motsFrequents(notes, 'F').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div><div><h5>Garçons</h5><p class="mots">${M.motsFrequents(notes, 'G').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div></div></section>`;
+      <h4>Mots les plus fréquents</h4><div class="deux"><div><h5>Filles</h5><p class="mots">${M.motsFrequents(notes, 'F').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div><div><h5>Garçons</h5><p class="mots">${M.motsFrequents(notes, 'G').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div></div>`;
+
+    // spécificités : vocabulaire propre à chaque genre, sans liste fixée à l'avance
+    const spec = M.specificites(notes, { min: 3, seuil: 0.05 });
+    const ligneSpec = r => `<tr><td>${P.rapport ? esc(r.mot) : `<button class="lien-mot" data-mot="${esc(r.mot)}">${esc(r.mot)}</button>`}</td><td>${Math.round(100 * r.partF)} % <span class="petit">(${r.nF})</span></td><td>${Math.round(100 * r.partG)} % <span class="petit">(${r.nG})</span></td><td>${fmt(r.g2, 1)}</td><td>${r.p < 0.001 ? '&lt; 0,001' : fmt(r.p, 3)}</td></tr>`;
+    const tableSpec = (l, titre) => `<div><h5>${titre}</h5>${l.length ? `<div class="defile"><table><thead><tr><th>Mot</th><th>Appr. filles</th><th>Appr. garçons</th><th>G²</th><th>p</th></tr></thead><tbody>${l.map(ligneSpec).join('')}</tbody></table></div>` : '<p class="petit">Aucun mot significativement plus fréquent.</p>'}</div>`;
+    h += `<h4>4b. Spécificités : le vocabulaire propre à chaque genre (sans liste a priori)</h4>
+      <p class="aide">Tous les mots des appréciations sont examinés (hors mots outils : le, de, est…). Pour chacun, on compare la part des appréciations des filles et des garçons qui le contiennent, avec le test du rapport de vraisemblance G² (Dunning, 1993), méthode classique de la lexicométrie. Ne sont listés que les mots présents dans au moins 3 appréciations et dont l'écart est peu probable par hasard (p &lt; 0,05), du plus au moins marqué. Avec beaucoup de mots testés, quelques-uns sortent par hasard : vérifiez-les dans le concordancier${P.rapport ? '' : ' (cliquez sur un mot)'}.</p>
+      ${spec.N.F && spec.N.G ? `<div class="deux">${tableSpec(spec.F, `Plus employés pour les filles (${spec.N.F} appréciations)`)}${tableSpec(spec.G, `Plus employés pour les garçons (${spec.N.G} appréciations)`)}</div>` : '<p class="petit">Il faut des appréciations de filles et de garçons.</p>'}`;
+
+    // concordancier
+    const conc = etat.motConcordance ? M.concordance(notes, etat.motConcordance) : [];
+    const ligneConc = c => `<tr><td>${esc(c.eleve)}</td><td>${esc(c.genre)}</td><td class="petit">${esc(c.matiere)}<br>${esc(c.profs)} · ${esc(c.periode || '')}</td><td>${c.note != null ? fmt(c.note) : '—'}</td><td class="conc">…${esc(c.avant)}<mark>${esc(c.mot)}</mark>${esc(c.apres)}…</td></tr>`;
+    h += `<h4>4c. Concordancier : un mot dans son contexte</h4>
+      ${P.rapport ? '' : `<p class="aide">Tapez un mot ou un début de mot (« sérieu », « bavard », « capacit ») pour voir toutes les phrases où il apparaît, avec le genre de l'élève et la note : c'est à vous de juger du sens (« pas sérieux » n'est pas « sérieux »).</p>
+      <p><input id="conc-mot" type="search" placeholder="mot ou début de mot" value="${esc(etat.motConcordance || '')}"> <button id="conc-chercher" class="principal">Chercher</button></p>`}
+      ${etat.motConcordance ? `<p>${conc.length} occurrence(s) de « ${esc(etat.motConcordance)} » : ${conc.filter(c => c.genre === 'F').length} pour des filles, ${conc.filter(c => c.genre === 'G').length} pour des garçons.</p>
+        ${conc.length ? `<div class="defile"><table><thead><tr><th>Élève</th><th>Genre</th><th>Matière, prof.</th><th>Note</th><th>Contexte</th></tr></thead><tbody>${conc.map(ligneConc).join('')}</tbody></table></div>` : ''}` : ''}
+      </section>`;
 
     // mentions et orientation
     const mentions = {};
@@ -1482,7 +1603,7 @@ if (typeof module !== 'undefined') module.exports = Moteur;
     const date = new Date().toLocaleDateString('fr-FR');
     const rapport = pageAutonome('Rapport — bulletins pseudonymisés', `<h1>Analyse des bulletins pseudonymisés</h1>
       <p class="petit">Rapport produit le ${date} par l'appli « Bulletins anonymes » (sans IA, sur l'ordinateur de l'utilisateur). Aucun nom réel ne figure dans ce document. Filtres : ${esc($('#f-annee').value || 'toutes années')}, ${esc($('#f-periode').value || 'toutes périodes')}, ${esc($('#f-classe').value || 'toutes classes')} ; notes ${P.mode === 'brut' ? 'brutes' : 'en écart à la moyenne de classe'}.</p>
-      ${rendreAnalyses(filtrees(), P)}<hr>${dictionnaire()}`);
+      ${rendreAnalyses(filtrees(), { ...P, rapport: true })}<hr>${dictionnaire()}`);
     return [
       { nom: 'notes.csv', texte: M.versCsv(M.tableauNotes(bs)) },
       { nom: 'eleves.csv', texte: M.versCsv(M.tableauEleves(bs)) },
@@ -1529,6 +1650,35 @@ if (typeof module !== 'undefined') module.exports = Moteur;
   };
   $('#vider').onclick = () => { if (confirm('Tout effacer de cette page (bulletins, codes, décisions) ?')) location.reload(); };
   document.querySelectorAll('.param').forEach(i => i.addEventListener('change', afficherAnalyses));
+  // --- lexicométrie : concordancier, mots cliquables, familles de mots modifiables
+  const chercherMot = mot => {
+    etat.motConcordance = (mot || '').trim();
+    afficherAnalyses();
+    const t = document.querySelector('#conc-mot'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest('.lien-mot'); if (b) chercherMot(b.dataset.mot);
+    if (ev.target.id === 'conc-chercher') chercherMot($('#conc-mot').value);
+    if (ev.target.id === 'familles-appliquer') appliquerFamilles($('#familles-texte').value);
+    if (ev.target.id === 'familles-defaut') { M.definirCategories(null); afficherAnalyses(); }
+    if (ev.target.id === 'familles-enregistrer') telecharger(`familles-de-mots-${horodatage()}.txt`, $('#familles-texte').value);
+  });
+  document.addEventListener('keydown', ev => { if (ev.target.id === 'conc-mot' && ev.key === 'Enter') chercherMot(ev.target.value); });
+  document.addEventListener('change', async ev => {
+    if (ev.target.id === 'familles-charger' && ev.target.files[0]) appliquerFamilles(await ev.target.files[0].text());
+  });
+  function appliquerFamilles(texte) {
+    const familles = {};
+    for (const ligne of String(texte).split(/\r?\n/)) {
+      const m = /^\s*([^:]+?)\s*:\s*(.*)$/.exec(ligne);
+      if (!m) continue;
+      familles[m[1]] = { titre: m[1], racines: m[2].split(/[,;]/).map(r => r.trim()).filter(Boolean) };
+    }
+    if (!Object.keys(familles).length) { alert('Aucune famille reconnue. Format : « Titre : racine, racine, … » (une par ligne).'); return; }
+    M.definirCategories(familles);
+    afficherAnalyses();
+    const d = document.querySelector('#edition-familles'); if (d) d.open = true;
+  }
   $('#exp-zip').onclick = () => { if (exportPossible()) telecharger(`bulletins-pseudonymises-${horodatage()}.zip`, M.zip(fichiersExport())); };
   $('#exp-rapport').onclick = () => { if (exportPossible()) { const f = fichiersExport().find(x => x.nom === 'rapport.html'); telecharger(`rapport-${horodatage()}.html`, f.texte, 'text/html;charset=utf-8'); } };
   $('#exp-notes').onclick = () => { if (exportPossible()) telecharger(`notes-${horodatage()}.csv`, M.versCsv(M.tableauNotes(etat.res.bulletins)), 'text/csv;charset=utf-8'); };

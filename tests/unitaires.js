@@ -58,4 +58,27 @@ test('archive zip valide (signature et nombre de fichiers)', async () => {
   assert.equal(blob.type, 'application/zip');
 });
 
+test('spécificités : G² identique à scipy (chi2_contingency, lambda_=log-likelihood)', () => {
+  const l = [];
+  for (let i = 0; i < 100; i++) l.push({ genre_eleve: 'F', appreciation: i < 30 ? 'élève sérieuse' : 'bon trimestre' });
+  for (let i = 0; i < 100; i++) l.push({ genre_eleve: 'G', appreciation: i < 10 ? 'élève sérieux' : 'bon trimestre' });
+  const r = M.specificites(l).F.find(x => x.mot === 'élève');
+  assert(Math.abs(r.g2 - 12.97) < 0.01, r.g2);              // scipy : 12.97151432600681
+  assert(Math.abs(r.p - 0.0003162661143462805) < 2e-5, r.p);
+});
+
+test('concordancier : début de mot, sans accent, contexte', () => {
+  const c = M.concordance([{ appreciation: 'Élève sérieuse et pas assez sérieux.', genre_eleve: 'F' }], 'serieu');
+  assert.deepEqual(c.map(x => x.mot), ['sérieuse', 'sérieux']);
+  assert(c[1].avant.endsWith('pas assez '));
+});
+
+test('familles de mots modifiables puis liste par défaut', () => {
+  M.definirCategories({ 'Mon test': { titre: 'Mon test', racines: ['brillant'] } });
+  assert.equal(M.analyseTexte('Élève brillante')['mon_test'], 1);
+  assert(!M.estListeParDefaut());
+  M.definirCategories(null);
+  assert(M.estListeParDefaut() && M.analyseTexte('élève sérieuse').effort === 1);
+});
+
 console.log(n, 'tests réussis');

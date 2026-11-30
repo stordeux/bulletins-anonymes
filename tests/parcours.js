@@ -166,6 +166,18 @@ async function piloteWebkit() {
       lex.effort && lex.capacites && lex.effort[0] > lex.effort[1] && lex.capacites[1] > lex.capacites[0] && lex.comportement[1] > lex.comportement[0], JSON.stringify(lex));
     verifier('5c. Les 6 sections d\'analyse sont affichées', (await p.eval("return document.querySelectorAll('#analyses h3').length")) >= 6);
 
+    // 5d. lexicométrie : spécificités, concordancier, familles modifiables
+    const spec = await p.eval("const t = [...document.querySelectorAll('#analyses h5')]; const f = t.find(h => h.innerText.startsWith('Plus employés pour les filles')), g = t.find(h => h.innerText.startsWith('Plus employés pour les garçons')); const mots = h => h ? [...h.parentElement.querySelectorAll('button.lien-mot')].map(b => b.innerText) : []; return { F: mots(f), G: mots(g) }");
+    verifier('5d. Spécificités : « sérieuse » côté filles, « brillant » côté garçons (biais placé exprès)', spec.F.some(m => /^sérieuse|travailleuse|appliquée/.test(m)) && spec.G.some(m => /^brillant|capacités|facilités|agité/.test(m)), 'F : ' + spec.F.slice(0, 6).join(', ') + ' | G : ' + spec.G.slice(0, 6).join(', '));
+    await p.eval("const b = [...document.querySelectorAll('button.lien-mot')].find(b => b.innerText === 'brillant') || document.querySelector('button.lien-mot'); b.click(); return 1"); await pause(400);
+    const conc = await p.eval("const l = [...document.querySelectorAll('#analyses td.conc mark')]; const g = [...document.querySelectorAll('#analyses td.conc')].map(td => td.parentElement.cells[1].innerText); return { n: l.length, genres: [...new Set(g)], mot: document.querySelector('#conc-mot').value }");
+    verifier('5e. Concordancier : clic sur un mot, phrases affichées avec le mot surligné', conc.n > 0 && !!conc.mot, `« ${conc.mot} » : ${conc.n} occurrences, genres ${conc.genres.join('/')}`);
+    await p.eval("document.querySelector('#familles-texte').value = 'Mot test : brillant'; document.querySelector('#familles-appliquer').click(); return 1"); await pause(400);
+    const fam = await p.eval("return { lignes: [...document.querySelectorAll('#analyses table tr')].some(r => r.cells[0] && r.cells[0].innerText === 'Mot test'), perso: /Liste personnalisée/.test(document.querySelector('#analyses').innerText) }");
+    await p.eval("document.querySelector('#familles-defaut').click(); return 1"); await pause(400);
+    const retour = await p.eval("return /Liste par défaut, provisoire/.test(document.querySelector('#analyses').innerText)");
+    verifier('5f. Familles de mots modifiables, puis retour à la liste par défaut', fam.lignes && fam.perso && retour, JSON.stringify(fam) + ' retour=' + retour);
+
     // 6. vue des bulletins pseudonymisés
     await p.eval("document.querySelector('#voir-bulletins').click(); return 1"); await pause(400);
     const vue = await p.eval("return { n: document.querySelectorAll('#vue-bulletins article').length, texte: document.querySelector('#vue-bulletins').innerText }");

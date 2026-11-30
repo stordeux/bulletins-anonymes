@@ -41,7 +41,12 @@ li { margin: .25rem 0; }
     <ul>
       <li>notes des filles et des garçons, matière par matière et professeur par professeur, en moyenne sur 20 (par défaut) ou en écart à la moyenne de la classe ;</li>
       <li>niveaux de compétences (1 à 4) ;</li>
-      <li>vocabulaire des appréciations (effort, capacités, comportement, participation, éloge, critique ; tutoiement ; prénom cité), en tout et à note égale ;</li>
+      <li>vocabulaire des appréciations :
+        <ul>
+          <li><strong>familles de mots</strong> (effort, capacités, comportement, participation, éloge, critique ; tutoiement ; prénom cité), en tout et à note égale. La liste par défaut est <em>provisoire</em> (établie par l'auteur, non validée) et modifiable dans la page ;</li>
+          <li><strong>spécificités</strong> : les mots sur-employés pour les filles ou pour les garçons, trouvés sans liste fixée à l'avance (test du rapport de vraisemblance G², Dunning 1993) ;</li>
+          <li><strong>concordancier</strong> : chaque mot dans ses phrases, pour juger du sens.</li>
+        </ul></li>
       <li>mentions, orientation, élèves à suivre.</li>
     </ul></li>
   <li><strong>Exporter</strong> : un fichier .zip contient
@@ -131,6 +136,6 @@ li { margin: .25rem 0; }
   <li><code>node tests/navigateur.js &lt;dossier de PDF&gt; &lt;dossier de sortie&gt;</code> : test complet dans Chrome sans fenêtre ;</li>
   <li><code>python tests/faux_bulletins.py &lt;dossier&gt;</code> puis <code>node tests/parcours.js chrome|edge|firefox &lt;dossier&gt; &lt;sortie&gt;</code> : parcours utilisateur complet sur une classe fictive.</li>
 </ul>
-<p style="color:#57606a;font-size:.85rem;border-top:1px solid #d0d7de;padding-top:1rem;margin-top:2rem">Bulletins anonymes 1.1.2 — © 2026 Sébastien Tordeux, tous droits réservés. Utilisation gratuite autorisée telle quelle ; modification ou redistribution soumises à l'accord de l'auteur (voir <code>LICENCE.txt</code>).</p>
+<p style="color:#57606a;font-size:.85rem;border-top:1px solid #d0d7de;padding-top:1rem;margin-top:2rem">Bulletins anonymes 1.2.0 — © 2026 Sébastien Tordeux, tous droits réservés. Utilisation gratuite autorisée telle quelle ; modification ou redistribution soumises à l'accord de l'auteur (voir <code>LICENCE.txt</code>).</p>
 </main></body>
 </html>

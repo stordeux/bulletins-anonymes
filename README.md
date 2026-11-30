@@ -33,7 +33,7 @@ Ouvrez le fichier `bulletins.html` de l'archive dans Firefox, Chrome ou Edge.
 5. **Lire les analyses** :
    - notes des filles et des garçons, par matière et par professeur, en moyenne sur 20 (par défaut) ou en écart à la moyenne de la classe ;
    - niveaux de compétences ;
-   - vocabulaire des appréciations (effort, capacités, comportement, participation…), y compris à note égale ;
+   - vocabulaire des appréciations : familles de mots (liste par défaut provisoire, modifiable), **spécificités** (mots sur-employés pour les filles ou les garçons, test G² de Dunning, sans liste a priori) et **concordancier** (chaque mot dans son contexte) ;
    - mentions, orientation, élèves à suivre.
 6. **Exporter** un .zip sans aucun nom. Il contient :
    - `rapport.html` (lisible et imprimable) ;
@@ -59,7 +59,7 @@ Utilisez le bouton **« Signaler un problème »** en bas de la page. Il prépar
 
 ## Validation
 
-Le parcours utilisateur complet (20 vérifications) est testé sur une classe fictive de 24 élèves, avec des noms accentués et deux mises en page Pronote :
+Le parcours utilisateur complet (23 vérifications) est testé sur une classe fictive de 24 élèves, avec des noms accentués et deux mises en page Pronote :
 
 | Système | Navigateurs |
 |---|---|

@@ -622,6 +622,9 @@ const Moteur = (() => {
 
   // ---------------------------------------------------------------- lexique des appréciations
   // Catégories de mots (racines, sans accents). Elles servent à compter, pas à juger.
+  // LISTE PAR DÉFAUT PROVISOIRE : établie par l'auteur de l'outil, non validée par des chercheurs.
+  // Elle est modifiable dans l'appli (definirCategories) ; l'analyse des spécificités et le
+  // concordancier permettent de la vérifier sans a priori.
   const CATEGORIES = {
     comportement: { titre: 'Comportement, discipline', racines: ['bavard', 'agite', 'agitation', 'dissip', 'turbul', 'bruy', 'insolen', 'perturb', 'impertin', 'distrai', 'dispers', 'inattenti', 'desinvol', 'comportement', 'excit', 'insupport', 'irrespect', 'bavardage', 'calme', 'sage'] },
     effort: { titre: 'Effort, sérieux, travail', racines: ['serieu', 'travail', 'regul', 'applique', 'application', 'consciencieu', 'studieu', 'assidu', 'effort', 'investi', 'implique', 'implication', 'rigoureu', 'rigueur', 'perseve', 'volontaire', 'motiv', 'soign', 'organis', 'bonne volonte'] },
@@ -630,12 +633,28 @@ const Moteur = (() => {
     eloge: { titre: 'Éloge, encouragement', racines: ['bravo', 'felicit', 'excellent', 'remarquable', 'continuez', 'continue', 'poursuiv', 'encourag', 'tres bon', 'tres bien', 'solide', 'satisfaisant'] },
     critique: { titre: 'Critique, insuffisance', racines: ['insuffisan', 'decevant', 'decoit', 'faible', 'difficulte', 'lacune', 'manque', 'fragile', 'inquiet', 'alarmant', 'attention', 'dommage', 'perfectible', 'irregul', 'passif', 'superficiel', 'trop peu', 'en baisse'] },
   };
-  const RE_CAT = Object.fromEntries(Object.entries(CATEGORIES).map(([k, c]) => [k, new RegExp(`(?<![a-z])(?:${c.racines.map(echapperRegex).join('|')})`, 'g')]));
+  const CATEGORIES_DEFAUT = JSON.parse(JSON.stringify(CATEGORIES));
+  const compilerCategories = () => Object.fromEntries(Object.entries(CATEGORIES).filter(([, c]) => c.racines.length)
+    .map(([k, c]) => [k, new RegExp(`(?<![a-z])(?:${c.racines.map(r => echapperRegex(sansAccents(r).toLowerCase().trim())).join('|')})`, 'g')]));
+  let RE_CAT = compilerCategories();
+  // Remplace les familles de mots (objet {cle: {titre, racines: [...]}}) ; null = liste par défaut.
+  // L'objet CATEGORIES est modifié sur place, pour que les autres modules voient la nouvelle liste.
+  function definirCategories(nouvelles) {
+    const src = nouvelles || CATEGORIES_DEFAUT;
+    for (const k of Object.keys(CATEGORIES)) delete CATEGORIES[k];
+    for (const [k, c] of Object.entries(src)) {
+      const cle = sansAccents(String(k)).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'famille';
+      CATEGORIES[cle] = { titre: String(c.titre || k), racines: (c.racines || []).map(r => String(r).trim()).filter(Boolean) };
+    }
+    RE_CAT = compilerCategories();
+    return CATEGORIES;
+  }
+  const estListeParDefaut = () => JSON.stringify(CATEGORIES) === JSON.stringify(CATEGORIES_DEFAUT);
 
   function analyseTexte(t) {
     const n = sansAccents(t || '').toLowerCase();
     const res = { mots: (t || '').split(/\s+/).filter(w => /\p{L}/u.test(w)).length, tu: /(?<![a-z])(tu|te|toi|ton|ta|tes|t')(?![a-z])/.test(n.replace(/’/g, "'")), vous: /(?<![a-z])(vous|votre|vos)(?![a-z])/.test(n) };
-    for (const [k, re] of Object.entries(RE_CAT)) res[k] = (n.match(re) || []).length;
+    for (const k of Object.keys(CATEGORIES)) res[k] = RE_CAT[k] ? (n.match(RE_CAT[k]) || []).length : 0;
     return res;
   }
 
@@ -775,6 +794,78 @@ const Moteur = (() => {
     return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, n);
   }
 
+  // ---------------------------------------------------------------- spécificités (sans liste a priori)
+  // Mots outils exclus de l'analyse des spécificités (articles, pronoms, prépositions, auxiliaires).
+  const OUTILS = new Set(('le la les l un une des du de d au aux a à et ou mais donc or ni car que qu qui quoi dont où ce cet cette ces ' +
+    'se s sa son ses leur leurs il elle ils elles on nous vous je j tu te t toi me m moi lui y en ne n pas plus moins très tres trop ' +
+    'est sont été etre être avoir a ai as avons avez ont fait faire peut doit pour par sur sous dans avec sans entre vers chez ' +
+    'comme si aussi ainsi encore bien tout tous toute toutes votre vos ton ta tes mon ma mes notre nos même cela ça ceci').split(' '));
+  // Découpe une appréciation en mots (minuscules, élisions retirées, codes E1/P3/[NOM] exclus).
+  function motsDe(texte) {
+    return (texte || '').toLowerCase().replace(/[’']/g, "'")
+      .replace(/\b(?:[lsdjmntc]|qu|jusqu|lorsqu|puisqu)'/g, ' ')
+      .replace(/\[[a-z]+\]|\b[ep]\d+\b/g, ' ')
+      .match(/\p{L}[\p{L}-]*\p{L}|\p{L}/gu) || [];
+  }
+  // Probabilité qu'une loi du khi-deux à 1 degré de liberté dépasse x (p du test).
+  function pKhi2un(x) {
+    const z = Math.sqrt(Math.max(x, 0) / 2), t = 1 / (1 + 0.3275911 * z);
+    const erfc = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-z * z);
+    return Math.min(1, Math.max(0, erfc));
+  }
+  // Pour chaque mot : part des appréciations des filles et des garçons qui le contiennent, et test
+  // du rapport de vraisemblance G² (Dunning, 1993) sur le tableau 2×2 (contient / ne contient pas).
+  // Renvoie les mots sur-employés pour chaque genre, du plus au moins marqué.
+  function specificites(lignesNotes, { min = 3, seuil = 0.05, max = 40 } = {}) {
+    const N = { F: 0, G: 0 }, c = new Map();
+    for (const l of lignesNotes) {
+      if (!l.appreciation || (l.genre_eleve !== 'F' && l.genre_eleve !== 'G')) continue;
+      N[l.genre_eleve]++;
+      for (const w of new Set(motsDe(l.appreciation))) {
+        if (w.length < 3 || OUTILS.has(w)) continue;
+        const e = c.get(w) || { mot: w, F: 0, G: 0 };
+        e[l.genre_eleve]++; c.set(w, e);
+      }
+    }
+    if (!N.F || !N.G) return { N, F: [], G: [] };
+    const xlx = x => x > 0 ? x * Math.log(x) : 0;
+    const res = [];
+    for (const e of c.values()) {
+      if (e.F + e.G < min) continue;
+      const a = e.F, b = e.G, cc = N.F - a, d = N.G - b, n = N.F + N.G;
+      const g2 = 2 * (xlx(a) + xlx(b) + xlx(cc) + xlx(d) + xlx(n) - xlx(a + b) - xlx(cc + d) - xlx(a + cc) - xlx(b + d));
+      res.push({ mot: e.mot, nF: a, nG: b, partF: a / N.F, partG: b / N.G, g2: arrondi(g2, 2), p: arrondi(pKhi2un(g2), 4) });
+    }
+    const tri = (x, y) => y.g2 - x.g2;
+    return {
+      N,
+      F: res.filter(r => r.partF > r.partG && r.p < seuil).sort(tri).slice(0, max),
+      G: res.filter(r => r.partG > r.partF && r.p < seuil).sort(tri).slice(0, max),
+    };
+  }
+
+  // ---------------------------------------------------------------- concordancier
+  // Toutes les appréciations où apparaît un mot (ou un début de mot : « sérieu » trouve
+  // sérieux, sérieuse), sans tenir compte des accents ni des majuscules. Le texte est déjà
+  // pseudonymisé. Renvoie le contexte découpé en [avant, mot, après] pour l'affichage.
+  function concordance(lignesNotes, motif, { max = 300 } = {}) {
+    const m = sansAccents(String(motif || '')).toLowerCase().trim();
+    if (m.length < 2) return [];
+    const res = [];
+    for (const l of lignesNotes) {
+      const t = l.appreciation || '';
+      const n = sansAccents(t).toLowerCase();   // même longueur que t : les positions se correspondent
+      const re = new RegExp(`(?<![a-z0-9])${echapperRegex(m)}[a-z-]*`, 'g');
+      let x;
+      while ((x = re.exec(n))) {
+        res.push({ eleve: l.eleve, genre: l.genre_eleve, periode: l.periode, matiere: l.matiere, profs: l.profs, note: l.moyenne_eleve,
+          avant: t.slice(Math.max(0, x.index - 70), x.index), mot: t.slice(x.index, x.index + x[0].length), apres: t.slice(x.index + x[0].length, x.index + x[0].length + 70) });
+        if (res.length >= max) return res;
+      }
+    }
+    return res;
+  }
+
   // ---------------------------------------------------------------- exports
   function versCsv(lignes, colonnes) {
     if (!lignes.length) return '﻿';
@@ -816,7 +907,7 @@ const Moteur = (() => {
 
   return { elementsDepuisPdfjs, couleursCarres, lireDocument, lirePage, decouperNom, construireTable, pseudonymiser, verifierFuites,
     tableauNotes, tableauEleves, tableauCompetences, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
-    CATEGORIES, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
+    CATEGORIES, definirCategories, estListeParDefaut, specificites, concordance, motsDe, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
 })();
 
 if (typeof module !== 'undefined') module.exports = Moteur;
