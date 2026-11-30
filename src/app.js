@@ -358,9 +358,11 @@
       <p class="aide">Part des appréciations qui contiennent au moins un mot de chaque famille (comptage de racines de mots, sans IA).
       ${defaut ? `<strong>Liste par défaut, provisoire</strong> : établie par l'auteur de l'outil et non validée par des chercheurs. Elle sert de point de départ : vérifiez-la avec les spécificités (4b) et le concordancier (4c), et modifiez-la si besoin.`
                : `<strong>Liste personnalisée</strong> (modifiée par l'utilisateur ; elle figure dans le dictionnaire des données).`}</p>
+      <p class="aide"><strong>Mots sous une négation</strong> (« manque de sérieux », « ne participe pas », « sans difficulté ») : ${{ contraire: 'comptés dans la famille contraire (Effort, Capacités, Participation, Éloge → Critique ; Critique → Éloge ; Comportement mêle défauts et qualités : ses mots niés ne sont pas comptés)', exclus: 'non comptés', garde: 'comptés dans leur propre famille, comme un mot sans négation' }[M.negationsFamilles()]}. Les règles de repérage des négations sont décrites en 4b ; le concordancier (4c) permet de vérifier, et un agent IA peut relire les cas douteux (bouton en 4c).
+      ${P.rapport ? '' : `<label>Mots niés : <select id="negations-familles">${[['contraire', 'dans la famille contraire (recommandé)'], ['exclus', 'non comptés'], ['garde', 'dans leur famille (comme avant la version 1.2.1)']].map(([v, l]) => `<option value="${v}"${M.negationsFamilles() === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}</p>
       ${P.rapport ? '' : `<details id="edition-familles"><summary>Voir ou modifier les familles de mots</summary>
-        <p class="aide">Une ligne par famille : <code>Titre : racine, racine, …</code>. Une racine trouve tous les mots qui commencent par elle, sans tenir compte des accents (« serieu » trouve sérieux, sérieuse).</p>
-        <textarea id="familles-texte" rows="8">${esc(Object.values(M.CATEGORIES).map(c => `${c.titre} : ${c.racines.join(', ')}`).join('\n'))}</textarea>
+        <p class="aide">Une ligne par famille : <code>Titre : racine, racine, … &gt; Famille contraire</code>. Une racine trouve tous les mots qui commencent par elle, sans tenir compte des accents (« serieu » trouve sérieux, sérieuse). La partie <code>&gt; Famille contraire</code> est facultative : elle dit où compter un mot de la famille employé sous une négation (« manque de sérieux » → Critique).</p>
+        <textarea id="familles-texte" rows="8">${esc(Object.values(M.CATEGORIES).map(c => `${c.titre} : ${c.racines.join(', ')}${c.contraire ? ' > ' + M.CATEGORIES[c.contraire].titre : ''}`).join('\n'))}</textarea>
         <p><button id="familles-appliquer" class="principal">Appliquer</button> <button id="familles-defaut">Revenir à la liste par défaut</button>
         <button id="familles-enregistrer">Enregistrer la liste (.txt)</button> <label class="bouton">Charger une liste (.txt)<input type="file" id="familles-charger" accept=".txt,text/plain"></label></p>
       </details>`}
@@ -397,6 +399,11 @@
     h += `<h4>4c. Concordancier : un mot dans son contexte</h4>
       ${P.rapport ? '' : `<p class="aide">Tapez un mot ou un début de mot (« sérieu », « bavard », « capacit ») pour voir toutes les phrases où il apparaît (un mot regroupé comme « sérieux·se » cherche toutes ses formes), avec le genre de l'élève et la note : c'est à vous de juger du sens (« pas sérieux » n'est pas « sérieux » ; la dernière colonne signale les mots repérés sous une négation).</p>
       <p><input id="conc-mot" type="search" placeholder="mot ou début de mot" value="${esc(etat.motConcordance || '')}"> <button id="conc-chercher" class="principal">Chercher</button></p>`}
+      ${P.rapport ? '' : `<details id="question-ia"${etat.questionIA ? ' open' : ''}><summary>Préparer une question pour un agent IA (vérifier la lecture des négations)</summary>
+        <p class="aide">L'outil repère les négations par des règles fixes, sans IA. Pour les vérifier, ce bouton prépare un texte à copier vers un agent IA de votre choix : les phrases des appréciations qui contiennent une négation, sans code d'élève ni de professeur et sans genre, avec la lecture faite par l'outil et le format de réponse attendu. <strong>L'appli n'envoie rien.</strong> Les appréciations restent des données d'élèves, même pseudonymisées : avant de les confier à un service en ligne, vérifiez que votre établissement l'autorise (RGPD).</p>
+        <p><button id="question-ia-preparer" class="principal">Préparer la question</button> <button id="question-ia-copier"${etat.questionIA ? '' : ' disabled'}>Copier</button> <button id="question-ia-enregistrer"${etat.questionIA ? '' : ' disabled'}>Enregistrer (.txt)</button></p>
+        ${etat.questionIA ? `<textarea id="question-ia-texte" rows="12" readonly>${esc(etat.questionIA)}</textarea>` : ''}
+      </details>`}
       ${etat.motConcordance ? `<p>${conc.length} occurrence(s) de « ${esc(etat.motConcordance)} » : ${conc.filter(c => c.genre === 'F').length} pour des filles, ${conc.filter(c => c.genre === 'G').length} pour des garçons${conc.some(c => c.nie) ? `, dont ${conc.filter(c => c.nie).length} sous une négation` : ''}.${etat.concDepuisSpec && negations ? (/^pas /.test(etat.motConcordance) ? ' Seules les occurrences sous une négation sont montrées.' : ' Les occurrences sous une négation sont comptées à part (« pas … ») et ne sont pas montrées ici.') : ''}</p>
         ${conc.length ? `<div class="defile"><table><thead><tr><th>Élève</th><th>Genre</th><th>Matière, prof.</th><th>Note</th><th>Contexte</th><th>Sous une négation</th></tr></thead><tbody>${conc.map(ligneConc).join('')}</tbody></table></div>` : ''}` : ''}
       </section>`;
@@ -471,7 +478,8 @@
       ['position_competences', 'niveau moyen des compétences, de 1 (maîtrise insuffisante) à 4 (très bonne maîtrise)'], ['nb_competences', 'nombre de compétences évaluées'],
       ['appreciation', 'appréciation du professeur, noms remplacés'], ['nb_mots', 'nombre de mots de l\'appréciation'], ['cite_prenom', '1 si le prénom de l\'élève figurait dans l\'appréciation'],
       ['tutoiement, vouvoiement', '1 si l\'appréciation tutoie (« tu », « te ») / vouvoie l\'élève'],
-      ...Object.entries(M.CATEGORIES).map(([k, c]) => ['mots_' + k, `nombre de mots de la famille « ${c.titre} » : ${c.racines.join(', ')}…`]),
+      ...Object.entries(M.CATEGORIES).map(([k, c]) => ['mots_' + k, `nombre de mots de la famille « ${c.titre} » : ${c.racines.join(', ')}…${c.contraire ? ` (famille contraire : ${M.CATEGORIES[c.contraire].titre})` : ''}`]),
+      ['mots_nies', `nombre de mots des familles employés sous une négation ; ils sont ${{ contraire: 'comptés dans la famille contraire', exclus: 'non comptés', garde: 'comptés dans leur famille' }[M.negationsFamilles()]}`],
     ].map(([a, b]) => col(a, esc(b))).join('')}</table>
 <h3>eleves.csv — une ligne par élève et période</h3><table>${[
       ['moyenne_generale_bulletin', 'moyenne générale imprimée sur le bulletin (si présente)'], ['moyenne_calculee', 'moyenne simple des moyennes de matières (sans coefficient)'],
@@ -553,12 +561,16 @@
     if (ev.target.id === 'conc-chercher') chercherMot($('#conc-mot').value);
     if (ev.target.id === 'familles-appliquer') appliquerFamilles($('#familles-texte').value);
     if (ev.target.id === 'familles-defaut') { M.definirCategories(null); afficherAnalyses(); }
+    if (ev.target.id === 'question-ia-preparer') { etat.questionIA = M.questionNegations(M.tableauNotes(filtrees())); afficherAnalyses(); const q = document.querySelector('#question-ia'); if (q) q.scrollIntoView({ block: 'center' }); }
+    if (ev.target.id === 'question-ia-copier') { const q = $('#question-ia-texte'); q.select(); try { navigator.clipboard.writeText(q.value); } catch { document.execCommand('copy'); } ev.target.textContent = '✔ Copié'; }
+    if (ev.target.id === 'question-ia-enregistrer') telecharger(`question-agent-IA-negations-${horodatage()}.txt`, etat.questionIA);
     if (ev.target.id === 'familles-enregistrer') telecharger(`familles-de-mots-${horodatage()}.txt`, $('#familles-texte').value);
   });
   document.addEventListener('keydown', ev => { if (ev.target.id === 'conc-mot' && ev.key === 'Enter') chercherMot(ev.target.value); });
   document.addEventListener('change', async ev => {
     if (ev.target.id === 'regrouper-accords') { etat.regrouperAccords = ev.target.checked; afficherAnalyses(); }
     if (ev.target.id === 'separer-negations') { etat.separerNegations = ev.target.checked; afficherAnalyses(); }
+    if (ev.target.id === 'negations-familles') { M.definirNegationsFamilles(ev.target.value); etat.questionIA = null; afficherAnalyses(); }
     if (ev.target.id === 'familles-charger' && ev.target.files[0]) appliquerFamilles(await ev.target.files[0].text());
   });
   function appliquerFamilles(texte) {
@@ -566,7 +578,8 @@
     for (const ligne of String(texte).split(/\r?\n/)) {
       const m = /^\s*([^:]+?)\s*:\s*(.*)$/.exec(ligne);
       if (!m) continue;
-      familles[m[1]] = { titre: m[1], racines: m[2].split(/[,;]/).map(r => r.trim()).filter(Boolean) };
+      const [, racines, contraire] = /^(.*?)(?:\s*>\s*(.+))?$/.exec(m[2]);
+      familles[m[1]] = { titre: m[1], racines: racines.split(/[,;]/).map(r => r.trim()).filter(Boolean), contraire: contraire ? contraire.trim() : null };
     }
     if (!Object.keys(familles).length) { alert('Aucune famille reconnue. Format : « Titre : racine, racine, … » (une par ligne).'); return; }
     M.definirCategories(familles);

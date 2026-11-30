@@ -661,12 +661,12 @@ const Moteur = (() => {
   // Elle est modifiable dans l'appli (definirCategories) ; l'analyse des spécificités et le
   // concordancier permettent de la vérifier sans a priori.
   const CATEGORIES = {
-    comportement: { titre: 'Comportement, discipline', racines: ['bavard', 'agite', 'agitation', 'dissip', 'turbul', 'bruy', 'insolen', 'perturb', 'impertin', 'distrai', 'dispers', 'inattenti', 'desinvol', 'comportement', 'excit', 'insupport', 'irrespect', 'bavardage', 'calme', 'sage'] },
-    effort: { titre: 'Effort, sérieux, travail', racines: ['serieu', 'travail', 'regul', 'applique', 'application', 'consciencieu', 'studieu', 'assidu', 'effort', 'investi', 'implique', 'implication', 'rigoureu', 'rigueur', 'perseve', 'volontaire', 'motiv', 'soign', 'organis', 'bonne volonte'] },
-    capacites: { titre: 'Capacités, talent, potentiel', racines: ['brillant', 'doue', 'capacite', 'capable', 'potentiel', 'facilite', 'talent', 'intuiti', 'aptitude', 'qualite', 'pertinen', 'vivacite', 'intelligen', 'finesse', 'maturite', 'esprit', 'aise', 'niveau'] },
-    participation: { titre: 'Participation, oral', racines: ['particip', 'oral', 'intervien', 'intervention', 'discret', 'reserve', 'timide', 'parole', 'exprim', 'impliquez-vous', 'imposez'] },
-    eloge: { titre: 'Éloge, encouragement', racines: ['bravo', 'felicit', 'excellent', 'remarquable', 'continuez', 'continue', 'poursuiv', 'encourag', 'tres bon', 'tres bien', 'solide', 'satisfaisant'] },
-    critique: { titre: 'Critique, insuffisance', racines: ['insuffisan', 'decevant', 'decoit', 'faible', 'difficulte', 'lacune', 'manque', 'fragile', 'inquiet', 'alarmant', 'attention', 'dommage', 'perfectible', 'irregul', 'passif', 'superficiel', 'trop peu', 'en baisse'] },
+    comportement: { titre: 'Comportement, discipline', racines: ['bavard', 'agite', 'agitation', 'dissip', 'turbul', 'bruy', 'insolen', 'perturb', 'impertin', 'distrai', 'dispers', 'inattenti', 'desinvol', 'comportement', 'excit', 'insupport', 'irrespect', 'bavardage', 'calme', 'sage'], contraire: null },
+    effort: { titre: 'Effort, sérieux, travail', racines: ['serieu', 'travail', 'regul', 'applique', 'application', 'consciencieu', 'studieu', 'assidu', 'effort', 'investi', 'implique', 'implication', 'rigoureu', 'rigueur', 'perseve', 'volontaire', 'motiv', 'soign', 'organis', 'bonne volonte'], contraire: 'critique' },
+    capacites: { titre: 'Capacités, talent, potentiel', racines: ['brillant', 'doue', 'capacite', 'capable', 'potentiel', 'facilite', 'talent', 'intuiti', 'aptitude', 'qualite', 'pertinen', 'vivacite', 'intelligen', 'finesse', 'maturite', 'esprit', 'aise', 'niveau'], contraire: 'critique' },
+    participation: { titre: 'Participation, oral', racines: ['particip', 'oral', 'intervien', 'intervention', 'discret', 'reserve', 'timide', 'parole', 'exprim', 'impliquez-vous', 'imposez'], contraire: 'critique' },
+    eloge: { titre: 'Éloge, encouragement', racines: ['bravo', 'felicit', 'excellent', 'remarquable', 'continuez', 'continue', 'poursuiv', 'encourag', 'tres bon', 'tres bien', 'solide', 'satisfaisant'], contraire: 'critique' },
+    critique: { titre: 'Critique, insuffisance', racines: ['insuffisan', 'decevant', 'decoit', 'faible', 'difficulte', 'lacune', 'manque', 'fragile', 'inquiet', 'alarmant', 'attention', 'dommage', 'perfectible', 'irregul', 'passif', 'superficiel', 'trop peu', 'en baisse'], contraire: 'eloge' },
   };
   const CATEGORIES_DEFAUT = JSON.parse(JSON.stringify(CATEGORIES));
   const compilerCategories = () => Object.fromEntries(Object.entries(CATEGORIES).filter(([, c]) => c.racines.length)
@@ -677,20 +677,88 @@ const Moteur = (() => {
   function definirCategories(nouvelles) {
     const src = nouvelles || CATEGORIES_DEFAUT;
     for (const k of Object.keys(CATEGORIES)) delete CATEGORIES[k];
+    const slug = s => sansAccents(String(s)).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
     for (const [k, c] of Object.entries(src)) {
-      const cle = sansAccents(String(k)).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'famille';
-      CATEGORIES[cle] = { titre: String(c.titre || k), racines: (c.racines || []).map(r => String(r).trim()).filter(Boolean) };
+      const cle = slug(k) || 'famille';
+      CATEGORIES[cle] = { titre: String(c.titre || k), racines: (c.racines || []).map(r => String(r).trim()).filter(Boolean), contraire: c.contraire || null };
+    }
+    // famille contraire donnée par sa clé ou par son titre ; inconnue = aucune
+    for (const c of Object.values(CATEGORIES)) {
+      const v = c.contraire ? slug(c.contraire) : '';
+      c.contraire = Object.keys(CATEGORIES).find(k => k === v || slug(CATEGORIES[k].titre) === v) || null;
     }
     RE_CAT = compilerCategories();
     return CATEGORIES;
   }
   const estListeParDefaut = () => JSON.stringify(CATEGORIES) === JSON.stringify(CATEGORIES_DEFAUT);
 
+  // Mots niés dans les familles (« manque de sérieux », « sans difficulté ») :
+  // 'contraire' = comptés dans la famille contraire (Effort -> Critique, Critique -> Éloge…), non comptés
+  // si la famille n'a pas de contraire ; 'exclus' = non comptés ; 'garde' = comptés dans leur famille.
+  let NEG_FAMILLES = 'contraire';
+  function definirNegationsFamilles(mode) { if (['contraire', 'exclus', 'garde'].includes(mode)) NEG_FAMILLES = mode; return NEG_FAMILLES; }
+  const negationsFamilles = () => NEG_FAMILLES;
+  // Chaque mot d'une famille trouvé dans le texte : { famille, mot, nie, compteDans } (compteDans : clé ou null).
+  function motsDesFamilles(t, mode = NEG_FAMILLES) {
+    const tn = String(t || '').normalize('NFC'), n = sansAccents(tn).toLowerCase(), js = jetons(tn), res = [];
+    for (const k of Object.keys(CATEGORIES)) {
+      if (!RE_CAT[k]) continue;
+      const re = new RegExp(RE_CAT[k].source, 'g');
+      let m;
+      while ((m = re.exec(n))) {
+        const j = js.find(x => x.debut <= m.index && m.index < x.fin), nie = !!(j && j.nie);
+        const compteDans = !nie || mode === 'garde' ? k : mode === 'contraire' ? CATEGORIES[k].contraire : null;
+        res.push({ famille: k, mot: j ? tn.slice(j.debut, j.fin) : m[0], nie, compteDans });
+      }
+    }
+    return res;
+  }
   function analyseTexte(t) {
     const n = sansAccents(t || '').toLowerCase();
-    const res = { mots: (t || '').split(/\s+/).filter(w => /\p{L}/u.test(w)).length, tu: /(?<![a-z])(tu|te|toi|ton|ta|tes|t')(?![a-z])/.test(n.replace(/’/g, "'")), vous: /(?<![a-z])(vous|votre|vos)(?![a-z])/.test(n) };
-    for (const k of Object.keys(CATEGORIES)) res[k] = RE_CAT[k] ? (n.match(RE_CAT[k]) || []).length : 0;
+    const res = { mots: (t || '').split(/\s+/).filter(w => /\p{L}/u.test(w)).length, tu: /(?<![a-z])(tu|te|toi|ton|ta|tes|t')(?![a-z])/.test(n.replace(/’/g, "'")), vous: /(?<![a-z])(vous|votre|vos)(?![a-z])/.test(n), nies: 0 };
+    for (const k of Object.keys(CATEGORIES)) res[k] = 0;
+    for (const x of motsDesFamilles(t)) { if (x.nie) res.nies++; if (x.compteDans) res[x.compteDans]++; }
     return res;
+  }
+
+  // ---------------------------------------------------------------- question pour un agent IA
+  // Prépare un texte à copier vers un agent IA (au choix de l'utilisateur ; l'appli n'envoie rien) pour
+  // vérifier la lecture des négations : phrases des appréciations qui contiennent un mot de négation,
+  // sans code d'élève ni de professeur, avec la lecture faite par l'outil et le format de réponse attendu.
+  const RE_NEG = /(?<![a-z])(ne|n'|pas|plus|jamais|aucun|aucune|sans|peu|ni|manque\w*|insuffisamment|guere|nullement|rien|point)(?![a-z])/;
+  function questionNegations(lignesNotes, { max = 150 } = {}) {
+    const vues = new Set(), phrases = [];
+    for (const l of lignesNotes) {
+      for (const p of String(l.appreciation || '').split(/(?<=[.!?])\s+/)) {
+        const s = p.replace(/\b[EP]\d+\b/g, '[X]').replace(/\s+/g, ' ').trim();
+        const k = sansAccents(s).toLowerCase().replace(/’/g, "'");
+        if (!s || vues.has(k) || !RE_NEG.test(k)) continue;
+        vues.add(k); phrases.push(s);
+      }
+    }
+    const titre = k => k ? CATEGORIES[k].titre : 'aucune';
+    const lignes = phrases.slice(0, max).map((s, i) => {
+      const nies = jetons(s).filter(j => j.nie).map(j => j.w);
+      const fam = motsDesFamilles(s).map(x => `${x.mot} → ${titre(x.compteDans)}${x.nie ? ' (nié)' : ''}`);
+      return `${i + 1}. « ${s} »\n   Lecture de l'outil : mots niés = ${nies.length ? nies.join(', ') : 'aucun'} ; familles = ${fam.length ? fam.join(' ; ') : 'aucune'}`;
+    });
+    return [
+      'Tu es linguiste. Voici des phrases tirées d\'appréciations de bulletins scolaires, en français. Les noms ont été retirés ([X]).',
+      'Un outil sans IA y repère les mots niés par des règles fixes, puis classe les mots dans des familles. Un mot nié est compté selon la règle : '
+        + { contraire: 'dans la famille contraire (indiquée ci-dessous), ou nulle part si la famille n\'a pas de contraire', exclus: 'nulle part', garde: 'dans sa propre famille' }[NEG_FAMILLES] + '.',
+      '',
+      'Familles (racines ; famille contraire) :',
+      ...Object.values(CATEGORIES).map(c => `- ${c.titre} : ${c.racines.join(', ')} ; contraire : ${titre(c.contraire)}`),
+      '',
+      'Pour chaque phrase, dis si la lecture de l\'outil est juste. Attention aux tournures comme « n\'hésite pas à », « non seulement », « ne … que »,',
+      '« pas assez … et … » (la négation porte-t-elle sur les deux mots ?), « peu » contre « un peu », et aux doubles négations.',
+      'Réponds UNIQUEMENT par un tableau CSV, séparateur « ; », une ligne par phrase, avec l\'en-tête :',
+      'numero;lecture_juste(oui/non);mots_reellement_nies;familles_a_compter(mot → famille ; …);remarque',
+      'Puis, en 5 lignes au plus, les règles à ajouter ou corriger dans l\'outil.',
+      '',
+      `Phrases (${Math.min(max, phrases.length)}${phrases.length > max ? ' sur ' + phrases.length : ''}) :`,
+      ...lignes,
+    ].join('\n');
   }
 
   // ---------------------------------------------------------------- tableaux à plat
@@ -706,7 +774,7 @@ const Moteur = (() => {
         ecart_a_la_classe: m.moyEleve != null && m.moyClasse != null ? arrondi(m.moyEleve - m.moyClasse) : null,
         position_competences: m.position, nb_competences: m.competences.length,
         appreciation: m.appreciation, nb_mots: a.mots, cite_prenom: m.citePrenom ? 1 : 0,
-        tutoiement: a.tu ? 1 : 0, vouvoiement: a.vous ? 1 : 0,
+        tutoiement: a.tu ? 1 : 0, vouvoiement: a.vous ? 1 : 0, mots_nies: a.nies,
         ...Object.fromEntries(Object.keys(CATEGORIES).map(k => ['mots_' + k, a[k]])),
       });
     }
@@ -1075,7 +1143,7 @@ const Moteur = (() => {
 
   return { elementsDepuisPdfjs, couleursCarres, lireDocument, lirePage, decouperNom, construireTable, pseudonymiser, verifierFuites,
     tableauNotes, tableauEleves, tableauCompetences, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
-    CATEGORIES, definirCategories, estListeParDefaut, specificites, concordance, regrouperAccords, groupesDeFormes, motsDe, jetons, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
+    CATEGORIES, definirCategories, estListeParDefaut, definirNegationsFamilles, negationsFamilles, motsDesFamilles, questionNegations, specificites, concordance, regrouperAccords, groupesDeFormes, motsDe, jetons, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
 })();
 
 if (typeof module !== 'undefined') module.exports = Moteur;

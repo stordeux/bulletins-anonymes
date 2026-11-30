@@ -130,4 +130,18 @@ test('négations : mot nié compté à part dans les spécificités et dans le c
   assert.equal(M.concordance(l, 'sérieu').filter(c => c.nie).length, 15);
 });
 
+test('familles : mots niés comptés dans la famille contraire, ou non comptés, ou gardés', () => {
+  const s = 'Manque de sérieux, sans difficulté. Pas bavard. Élève sérieuse.';
+  const a = m => { M.definirNegationsFamilles(m); return M.analyseTexte(s); };
+  let r = a('contraire'); assert.deepEqual([r.effort, r.critique, r.eloge, r.comportement, r.nies], [1, 2, 1, 0, 3]);
+  r = a('exclus'); assert.deepEqual([r.effort, r.critique, r.eloge, r.comportement], [1, 1, 0, 0]);
+  r = a('garde'); assert.deepEqual([r.effort, r.critique, r.eloge, r.comportement], [2, 2, 0, 1]);
+  M.definirNegationsFamilles('contraire');
+  M.definirCategories({ A: { titre: 'Qualités', racines: ['serieu'], contraire: 'Défauts' }, B: { titre: 'Défauts', racines: ['bavard'] } });
+  r = M.analyseTexte(s); assert.deepEqual([r.a, r.b], [1, 1]);   // sérieuse ; « pas … sérieux » → Défauts ; « pas bavard » non compté
+  M.definirCategories(null);
+  const q = M.questionNegations([{ appreciation: 'E3 manque de sérieux. Très bon trimestre.' }]);
+  assert(/« \[X\] manque de sérieux\. »/.test(q) && /mots niés = sérieux/.test(q) && !/Très bon/.test(q) && !/E3/.test(q));
+});
+
 console.log(n, 'tests réussis');

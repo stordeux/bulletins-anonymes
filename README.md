@@ -33,7 +33,7 @@ Ouvrez le fichier `bulletins.html` de l'archive dans Firefox, Chrome ou Edge.
 5. **Lire les analyses** :
    - notes des filles et des garçons, par matière et par professeur, en moyenne sur 20 (par défaut) ou en écart à la moyenne de la classe ;
    - niveaux de compétences ;
-   - vocabulaire des appréciations : familles de mots (liste par défaut provisoire, modifiable), **spécificités** (mots sur-employés pour les filles ou les garçons, test G² de Dunning, sans liste a priori, masculin et féminin regroupés : « sérieux·se », mots niés comptés à part : « pas sérieux·se ») et **concordancier** (chaque mot dans son contexte) ;
+   - vocabulaire des appréciations : familles de mots (liste par défaut provisoire, modifiable), **spécificités** (mots sur-employés pour les filles ou les garçons, test G² de Dunning, sans liste a priori, masculin et féminin regroupés : « sérieux·se », mots niés comptés à part : « pas sérieux·se » ; dans les familles, mot nié compté dans la famille contraire, au choix ; question préparée pour un agent IA, à copier) et **concordancier** (chaque mot dans son contexte) ;
    - mentions, orientation, élèves à suivre.
 6. **Exporter** un .zip sans aucun nom. Il contient :
    - `rapport.html` (lisible et imprimable) ;
