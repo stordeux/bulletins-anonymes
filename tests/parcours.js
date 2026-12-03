@@ -189,9 +189,28 @@ async function piloteWebkit() {
     await p.eval("document.querySelector('#question-ia-preparer').click(); return 1"); await pause(400);
     const qia = await p.eval("const t = document.querySelector('#question-ia-texte'); return t ? t.value : ''");
     const fuitesQ = noms.noms.filter(n => new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(qia));
-    verifier('5h. Question pour un agent IA : phrases niées avec la lecture de l\'outil, sans nom ni code', /n'apprend pas ses leçons/.test(qia) && /mots niés = apprend/.test(qia) && !/\b[EP]\d+\b/.test(qia) && !fuitesQ.length, fuitesQ.length ? 'noms : ' + fuitesQ.join(', ') : qia.split('\n').slice(-2).join(' | '));
+    verifier('5h. Question pour un agent IA : phrases niées avec la lecture de l\'outil, sans nom ni code', /n'apprend pas ses leçons/.test(qia) && /mots niés = apprend/.test(qia) && /mots niés = peur/.test(qia) && !/\b[EP]\d+\b/.test(qia) && !fuitesQ.length, fuitesQ.length ? 'noms : ' + fuitesQ.join(', ') : qia.split('\n').slice(-2).join(' | '));
+    // « d'où ça vient ? » : 4b (spécificité), mot nié, 4a (famille), mots les plus fréquents, lien vers la fiche
+    const prov = async sel => {
+      await p.eval(`document.querySelector(${JSON.stringify(sel)}).click(); return 1`); await pause(400);
+      return p.eval("const d = document.querySelector('.panneau-prov'); if (!d) return null; const m = /(\\d+) appréciation\\(s\\) : (\\d+) de filles, (\\d+) de garçons/.exec(d.innerText); return { n: m ? +m[1] : -1, f: m ? +m[2] : -1, g: m ? +m[3] : -1, lignes: d.querySelectorAll('tbody tr').length, occ: +((/; (\\d+) occurrence/.exec(d.innerText) || [])[1] || -1), liens: [...d.querySelectorAll('a.vers-bulletin')].map(a => a.dataset.ancre), texte: d.innerText }");
+    };
+    const attendu = await p.eval("const b = [...document.querySelectorAll('button.prov[data-type=specificite]')].find(b => b.dataset.mot.startsWith('brillant')) || document.querySelector('button.prov[data-type=specificite]'); const r = b.closest('tr'); return { mot: b.dataset.mot, f: parseInt(r.cells[1].innerText.split('(')[1]), g: parseInt(r.cells[2].innerText.split('(')[1]) }");
+    const p1 = await prov(`button.prov[data-type=specificite][data-mot="${attendu.mot}"]`);
+    verifier('5i. « D\'où ? » sur une spécificité (4b) : panneau ouvert, nombres d\'appréciations justes, lien vers la fiche', p1 && p1.f === attendu.f && p1.g === attendu.g && p1.occ > 0 && p1.liens.length === p1.occ, `${attendu.mot} : attendu ${attendu.f} F / ${attendu.g} G, panneau ${p1 && p1.f} F / ${p1 && p1.g} G, ${p1 && p1.occ} occurrences, ${p1 && p1.liens.length} liens`);
+    const p2 = await prov('button.prov[data-type=specificite][data-mot="pas apprend"]');
+    verifier('5j. Mot nié : le panneau montre la règle de négation appliquée', p2 && /sous une négation : ne … pas/.test(p2.texte), p2 && p2.texte.slice(0, 200));
+    const p3 = await prov('button.prov[data-type=famille][data-cle=capacites]');
+    verifier('5k. « D\'où ? » sur une famille (4a) : phrases avec la racine et la famille où le mot est compté', p3 && p3.n > 0 && p3.g > 0 && /racine « (brillant|capacite|facilite|potentiel) »/.test(p3.texte) && /compté dans « Capacités/.test(p3.texte), p3 && `${p3.n} appréciations`);
+    const freq = await p.eval("const b = document.querySelector('button.prov.mot-freq'); return { mot: b.dataset.mot, n: parseInt(b.nextElementSibling.innerText), fille: !!b.closest('div').querySelector('h5').innerText.startsWith('Filles') }");
+    const p4 = await prov(`button.prov.mot-freq[data-mot="${freq.mot}"]`);
+    const occF = p4 ? await p.eval("return [...document.querySelectorAll('.panneau-prov tbody tr')].filter(r => /\\(F\\)/.test(r.cells[0].innerText)).length") : -1;
+    verifier('5l. « D\'où ? » sur un mot fréquent : autant d\'occurrences de filles que le nombre affiché', p4 && freq.fille && occF === freq.n, `${freq.mot} : affiché ${freq.n}, panneau ${occF}`);
+    const fiche = await p.eval(`document.querySelector('.panneau-prov a.vers-bulletin').click(); const a = document.querySelector('.panneau-prov a.vers-bulletin').dataset.ancre; const el = document.getElementById(a); return { a, ok: !!el && !document.querySelector('#vue-bulletins').hidden }`);
+    verifier('5m. Le lien « voir » ouvre la fiche du bulletin dans la vue pseudonymisée', fiche.ok, fiche.a);
+    await p.eval("document.querySelector('#vue-bulletins').hidden = true; document.querySelector('#vue-bulletins').innerHTML = ''; return 1");
     await p.eval("document.querySelector('#familles-texte').value = 'Mot test : brillant'; document.querySelector('#familles-appliquer').click(); return 1"); await pause(400);
-    const fam = await p.eval("return { lignes: [...document.querySelectorAll('#analyses table tr')].some(r => r.cells[0] && r.cells[0].innerText === 'Mot test'), perso: /Liste personnalisée/.test(document.querySelector('#analyses').innerText) }");
+    const fam = await p.eval("return { lignes: [...document.querySelectorAll('#analyses table tr')].some(r => r.cells[0] && r.cells[0].innerText.startsWith('Mot test')), perso: /Liste personnalisée/.test(document.querySelector('#analyses').innerText) }");
     await p.eval("document.querySelector('#familles-defaut').click(); return 1"); await pause(400);
     const retour = await p.eval("return /Liste par défaut, provisoire/.test(document.querySelector('#analyses').innerText)");
     verifier('5f. Familles de mots modifiables, puis retour à la liste par défaut', fam.lignes && fam.perso && retour, JSON.stringify(fam) + ' retour=' + retour);

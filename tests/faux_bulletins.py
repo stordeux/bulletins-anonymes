@@ -10,6 +10,7 @@ Une classe fictive de 24 élèves (12 filles, 12 garçons), deux trimestres :
 - des accords seuls (« sérieuse » / « sérieux », « impliquée » / « impliqué ») employés de la même
   façon pour tous : ils ne doivent PAS ressortir comme spécificités quand masculin et féminin sont regroupés ;
 - une négation (« n'apprend pas ses leçons », garçons en maths) : doit ressortir comme « pas apprend » ;
+- un verbe modal dans la portée d'une négation (« ne doit pas avoir peur ») : c'est « peur » qui est nié ;
 - au T2, un autre en-tête : classe collée à l'effectif (« 2NDE 3 (24 élèves) »), année sans libellé ;
 - un biais VOLONTAIRE : en mathématiques (prof P « M. BOUCHÉ »), les filles ont environ
   2 points de moins et des appréciations « effort » ; les garçons des appréciations « capacités ».
@@ -69,7 +70,8 @@ def appreciation(nom, prenom, genre, mat, note, rnd):
     base = [f"Bon trimestre. {p} est un{e} élève sérieu{'se' if genre == 'F' else 'x'} et impliqué{e}.",
             f"Ensemble satisfaisant. Participation orale à développer.",
             f"Trimestre correct, {p} doit gagner en rigueur.",
-            f"Très bon travail, félicitations {p} !"]
+            f"Très bon travail, félicitations {p} !",
+            f"Trimestre correct. {p} ne doit pas avoir peur de demander de l'aide."]
     t = rnd.choice(base)
     if note < 10: t = f"Résultats insuffisants. {p} doit fournir davantage d'efforts et travailler régulièrement."
     return t

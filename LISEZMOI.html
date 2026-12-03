@@ -74,6 +74,7 @@ li { margin: .25rem 0; }
   <li>Les colonnes du bulletin (matière, professeur, moyennes, appréciation…) sont repérées par leur <strong>position dans la page</strong>, d'après les en-têtes de Pronote.</li>
   <li>Les niveaux de compétences sont lus d'après la <strong>couleur</strong> des carrés et la légende du bulletin.</li>
   <li>Les noms sont remplacés par des règles fixes.</li>
+  <li>Pour les appréciations, un dictionnaire du français (extrait de la base publique <strong>Lexique 3.83</strong>, B. New, C. Pallier et al., lexique.org, licence CC BY-SA 4.0) donne la nature des mots et leur forme de base : il sert à regrouper masculin, féminin et pluriel (« sérieuse » → « sérieux ») et à trouver le mot nié (« il ne faut pas avoir peur » : c'est « peur » qui est nié). C'est une consultation de dictionnaire, pas de l'IA. Chaque mot affiché a un bouton « d'où ? » qui montre les phrases sources et la lecture faite par l'outil.</li>
   <li>Les analyses sont des calculs statistiques classiques :
     <ul>
       <li>moyennes et médianes ;</li>
@@ -126,7 +127,8 @@ li { margin: .25rem 0; }
   <li><code>moteur.js</code> : lecture, pseudonymisation, statistiques, exports ;</li>
   <li><code>app.js</code> : l'interface ;</li>
   <li><code>page.html</code> : le gabarit de la page ;</li>
-  <li><code>prenoms.js</code> : les prénoms INSEE, produits par <code>outils/prenoms_insee.py</code>.</li>
+  <li><code>prenoms.js</code> : les prénoms INSEE, produits par <code>outils/prenoms_insee.py</code> ;</li>
+  <li><code>lexique.js</code> : l'extrait de Lexique 3.83 (licence CC BY-SA 4.0), produit par <code>python3 -I outils/lexique.py Lexique383.tsv</code>.</li>
 </ul>
 <p>La page unique se reconstruit avec <code>node outils/construire.js</code>, après <code>npm install</code> dans <code>outils/</code> (pdf.js 3.11.174).</p>
 <p>Les tests :</p>

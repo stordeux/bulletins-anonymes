@@ -62,7 +62,7 @@ test('spécificités : G² identique à scipy (chi2_contingency, lambda_=log-lik
   const l = [];
   for (let i = 0; i < 100; i++) l.push({ genre_eleve: 'F', appreciation: i < 30 ? 'élève sérieuse' : 'bon trimestre' });
   for (let i = 0; i < 100; i++) l.push({ genre_eleve: 'G', appreciation: i < 10 ? 'élève sérieux' : 'bon trimestre' });
-  const r = M.specificites(l).F.find(x => x.mot === 'élève');
+  const r = M.specificites(l).F.find(x => x.mot === 'sérieux·se');   // « élève » est un mot de structure, exclu
   assert(Math.abs(r.g2 - 12.97) < 0.01, r.g2);              // scipy : 12.97151432600681
   assert(Math.abs(r.p - 0.0003162661143462805) < 2e-5, r.p);
 });
@@ -142,6 +142,37 @@ test('familles : mots niés comptés dans la famille contraire, ou non comptés,
   M.definirCategories(null);
   const q = M.questionNegations([{ appreciation: 'E3 manque de sérieux. Très bon trimestre.' }]);
   assert(/« \[X\] manque de sérieux\. »/.test(q) && /mots niés = sérieux/.test(q) && !/Très bon/.test(q) && !/E3/.test(q));
+});
+
+test('dictionnaire Lexique : lemmes (sérieuse → sérieux, investies → investi), source du regroupement', () => {
+  assert(M.lexiqueCharge(), 'src/lexique.js doit être chargé');
+  const b = M.regrouperAccords(new Set(['sérieuse', 'investies', 'partie', 'moyenne', 'difficultés']));
+  assert.equal(b.get('sérieuse'), 'sérieux'); assert.equal(b.get('investies'), 'investi');
+  assert.equal(b.get('partie'), 'partie'); assert.equal(b.get('moyenne'), 'moyenne'); assert.equal(b.get('difficultés'), 'difficulté');
+  assert(/Lexique : adjectif/.test(b.sources.get('sérieuse')));
+  const r = M.regrouperAccords(new Set(['zorglubette', 'zorglubet']));            // mot inconnu : règle de terminaison en repli
+  assert.equal(r.get('zorglubette'), 'zorglubet'); assert(/règle de terminaison/.test(r.sources.get('zorglubette')));
+});
+
+test('négations : modaux et pronoms sautés, règle appliquée notée', () => {
+  const nies = s => M.jetons(s).filter(j => j.nie);
+  let n = nies('Il ne faut pas avoir peur de demander.');
+  assert.deepEqual(n.map(j => j.w), ['peur']); assert(/sautés : faut/.test(n[0].regle), n[0].regle);
+  n = nies('Travaillez sans vous laisser distraire.');
+  assert.deepEqual(n.map(j => j.w), ['distraire']); assert(/« sans » ; sautés : vous, laisser/.test(n[0].regle), n[0].regle);
+  assert.deepEqual(nies('Ne vous découragez pas.').map(j => j.w), ['découragez']);
+  assert.deepEqual(nies('Il ne sait pas.').map(j => j.w), ['sait']);
+  assert.deepEqual(nies("Ce n'est pas bien.").map(j => j.w), ['bien']);
+});
+
+test('spécificités : mots de structure exclus (trimestre, semestre, élève, classe…) ; racine de deux mots affichée entière', () => {
+  const l = [];
+  for (let i = 0; i < 30; i++) l.push({ genre_eleve: 'F', appreciation: 'Bon semestre, élève brillante, bilan positif.' });
+  for (let i = 0; i < 30; i++) l.push({ genre_eleve: 'G', appreciation: 'Bon trimestre en classe, résultats corrects.' });
+  const r = M.specificites(l), mots = [...r.F, ...r.G].map(x => x.mot);
+  assert(!mots.some(m => /semestre|trimestre|élève|classe|bilan|résultat/.test(m)), mots.join(', '));
+  assert(mots.includes('brillant·e'));
+  assert.deepEqual(M.motsDesFamilles('Les notes sont en baisse ce semestre.').map(x => x.mot), ['en baisse']);
 });
 
 console.log(n, 'tests réussis');

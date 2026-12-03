@@ -75,6 +75,7 @@ Windows 10 et Mac (Safari) n'ont pas encore été testés.
 | `src/moteur.js` | lecture des PDF (positions, couleurs des compétences), pseudonymisation, statistiques, exports |
 | `src/app.js`, `src/page.html` | interface |
 | `src/prenoms.js` | prénoms INSEE, produits par `outils/prenoms_insee.py` |
+| `src/lexique.js` | extrait de Lexique 3.83 (CC BY-SA 4.0) : nature, forme de base ; produit par `python3 -I outils/lexique.py Lexique383.tsv` (source : http://www.lexique.org/databases/Lexique383/Lexique383.tsv, sha256 637ba37a767a66679c48371d673ece50cbf541b49a4e40e598963d4f3fbce52b) |
 | `outils/` | `construire.js` (page unique), `paquet.js` (archive), `verifier-noms.js` (contrôle avant push) |
 | `installeur/` | `installer.cmd`, `desinstaller.cmd`, licences des tiers |
 | `tests/` | `unitaires.js`, `tester.js`, `navigateur.js`, `faux_bulletins.py`, `parcours.js` |
@@ -91,4 +92,4 @@ python tests/faux_bulletins.py faux && node tests/parcours.js chrome faux sortie
 
 © 2026 Sébastien Tordeux, tous droits réservés. L'utilisation gratuite de l'application telle qu'elle est distribuée est autorisée. La modification et la redistribution nécessitent l'accord de l'auteur (voir `LICENCE.txt`).
 
-Composants tiers : pdf.js (Mozilla, licence Apache 2.0) et fichier des prénoms de l'INSEE (Licence Ouverte 2.0).
+Composants tiers : pdf.js (Mozilla, licence Apache 2.0), fichier des prénoms de l'INSEE (Licence Ouverte 2.0) et extrait de la base lexicale Lexique 3.83 (B. New, C. Pallier et al., http://www.lexique.org, licence CC BY-SA 4.0 ; `src/lexique.js` reste sous cette licence).

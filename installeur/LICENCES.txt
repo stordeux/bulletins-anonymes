@@ -6,6 +6,14 @@ pdf.js 3.11.174 (lecture des PDF)
   Licence Apache 2.0 : http://www.apache.org/licenses/LICENSE-2.0
   Source : https://github.com/mozilla/pdf.js
 
+Lexique 3.83 (base lexicale du français)
+  Auteurs : Boris New, Christophe Pallier, Ludovic Ferrand, Rafael Matos et al. — http://www.lexique.org
+  Licence Creative Commons Attribution - Partage dans les mêmes conditions 4.0 (CC BY-SA 4.0) :
+  https://creativecommons.org/licenses/by-sa/4.0/deed.fr
+  Extrait adapté (nature des mots, forme de base, marques), fichier src/lexique.js produit par
+  outils/lexique.py ; il est diffusé sous la même licence CC BY-SA 4.0. Il sert à repérer les
+  négations et à regrouper masculin, féminin et pluriel ; aucune IA.
+
 Fichier des prénoms (édition 2023, naissances 1995-2022)
   Source : INSEE, https://www.insee.fr/fr/statistiques/7633685
   Licence Ouverte / Open Licence (Etalab) 2.0 : réutilisation libre avec mention de la source.

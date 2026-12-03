@@ -707,8 +707,9 @@ const Moteur = (() => {
       let m;
       while ((m = re.exec(n))) {
         const j = js.find(x => x.debut <= m.index && m.index < x.fin), nie = !!(j && j.nie);
+        const jf = js.find(x => x.debut < m.index + m[0].length && m.index + m[0].length <= x.fin) || j;   // racine de plusieurs mots : « en baisse »
         const compteDans = !nie || mode === 'garde' ? k : mode === 'contraire' ? CATEGORIES[k].contraire : null;
-        res.push({ famille: k, mot: j ? tn.slice(j.debut, j.fin) : m[0], nie, compteDans });
+        res.push({ famille: k, racine: m[0], mot: j ? tn.slice(j.debut, Math.max(j.fin, jf ? jf.fin : 0)) : m[0], nie, regle: j && j.regle || null, debut: m.index, compteDans });
       }
     }
     return res;
@@ -920,6 +921,40 @@ const Moteur = (() => {
   const APRES_NE = new Set(['pas', 'plus', 'jamais', 'guere', 'point', 'rien', 'aucun', 'aucune', 'nullement', 'ni']);
   const SEULS = new Set(['pas', 'jamais', 'aucun', 'aucune', 'sans', 'peu', 'ni', 'insuffisamment', 'nullement']);
   const SAUTES = new Set('assez suffisamment trop tres toujours encore vraiment bien tout du de d des la le les l un une son sa ses leur leurs ce cet cette ces a au aux en y se s sur pour par preuve faire fait est etre ete sont etait vos votre ton ta tes'.split(' '));
+  // Mots sautés par la portée d'une négation (« il ne faut pas avoir peur », « sans vous laisser distraire ») :
+  // pronoms, verbes modaux et semi-auxiliaires, auxiliaires, adverbes (dictionnaire Lexique ; listes de repli).
+  const PRONOMS = new Set('je j me m moi te t toi se s soi il ils elle elles lui leur eux nous vous on y en'.split(' '));
+  const MODAUX_REPLI = new Set(('faut falloir fallait faudra faudrait doit dois doivent devez devons devrait devraient devra devoir ' +
+    'peut peux peuvent pouvez pouvons pourra pourrait pourraient pouvoir sait sais savent savez savoir laisse laisser laissez ' +
+    'laissent faire fait faites font fera va vas vont allez aller veut veux veulent voulez vouloir').split(' '));
+  const INTENSIFS = new Set('assez suffisamment trop tres toujours encore vraiment tout si aussi plus moins autant tellement'.split(' '));
+
+  // ---------------------------------------------------------------- dictionnaire Lexique 3.83 (CC BY-SA 4.0)
+  // Décodé à la première utilisation (src/lexique.js, format dans outils/lexique.py) : forme -> { n: nature
+  // (A adjectif, N nom, V verbe, D adverbe, X auxiliaire, P pronom, O autre), m: marques, b: forme de base }.
+  let LEX = null;
+  function lexique(w) {
+    if (LEX === null) {
+      LEX = new Map();
+      let src = typeof LEXIQUE_FR !== 'undefined' ? LEXIQUE_FR : null;
+      if (!src && typeof require === 'function') { try { src = require('./lexique.js').LEXIQUE_FR; } catch { src = null; } }
+      if (src) {
+        let prec = '';
+        for (const e of src.split('|')) {
+          const k = e.charCodeAt(0) - 48, t = e.indexOf('~');
+          const forme = prec.slice(0, k) + e.slice(1, t);
+          const info = e.slice(t + 1), eg = info.indexOf('=');
+          const tags = eg < 0 ? info : info.slice(0, eg);
+          const b = eg < 0 ? null : forme.slice(0, forme.length - (info.charCodeAt(eg + 1) - 48)) + info.slice(eg + 2);
+          LEX.set(forme, { n: tags[0], m: tags.slice(1), b });
+          prec = forme;
+        }
+      }
+    }
+    return LEX.get(w) || null;
+  }
+  const lexiqueCharge = () => (lexique(''), LEX.size > 0);
+
   function jetons(texte) {
     const src = String(texte || '').toLowerCase().replace(/’/g, "'");
     const brut = [];
@@ -933,9 +968,26 @@ const Moteur = (() => {
       if (/^\[|\d/.test(j.w)) continue;                    // [NOM], codes E1/P3, nombres
       res.push(j);
     }
-    // négations
-    const plein = j => !j.ponct && !OUTILS.has(j.w) && !SAUTES.has(sansAccents(j.w));
-    const nier = i => { for (let k = i; k < res.length && !res[k].ponct; k++) if (plein(res[k])) { res[k].nie = true; return; } };
+    // négations : chaque mot nié reçoit « regle », la règle appliquée (affichée dans « d'où ça vient ? »)
+    const nature = j => lexique(j.w);
+    const modal = j => { const e = nature(j); return e ? e.m.includes('m') : MODAUX_REPLI.has(sansAccents(j.w)); };
+    const pronom = j => PRONOMS.has(sansAccents(j.w)) || !!(nature(j) && nature(j).m.includes('p'));
+    const adverbe = j => !!(nature(j) && nature(j).m.includes('d'));
+    const auxiliaire = j => !!(nature(j) && nature(j).n === 'X');
+    const plein = j => !j.ponct && !OUTILS.has(j.w) && !SAUTES.has(sansAccents(j.w)) && !pronom(j) && !modal(j) && !adverbe(j) && !auxiliaire(j);
+    const secours = j => !j.ponct && (modal(j) || (adverbe(j) && !INTENSIFS.has(sansAccents(j.w))));
+    const sautes = l => { const s = l.filter(x => !x.ponct && (modal(x) || PRONOMS.has(sansAccents(x.w)))).map(x => x.w); return s.length ? ` ; sautés : ${s.join(', ')}` : ''; };
+    const marquer = (x, regle) => { x.nie = true; x.regle = regle; };
+    // premier mot plein après la position i ; à défaut, le premier modal ou adverbe non intensif
+    const nier = (i, regle) => {
+      let sec = null;
+      for (let k = i; k < res.length && !res[k].ponct; k++) {
+        if (plein(res[k])) { marquer(res[k], regle + sautes(res.slice(i, k))); return true; }
+        if (!sec && secours(res[k])) sec = res[k];
+      }
+      if (sec) marquer(sec, regle.replace(/ \(premier mot plein après[^)]*\)/, '') + ' (aucun mot plein après : adverbe ou verbe sauté gardé)');
+      return !!sec;
+    };
     let ne = -1;
     for (let i = 0; i < res.length; i++) {
       const j = res[i], w = sansAccents(j.w), suiv = res[i + 1] ? sansAccents(res[i + 1].w) : '';
@@ -944,13 +996,17 @@ const Moteur = (() => {
       if (w === 'non' && suiv === 'seulement') continue;
       if (ne >= 0 && APRES_NE.has(w)) {
         if (w === 'pas' && ['seulement', 'que', 'uniquement'].includes(suiv)) { ne = -1; continue; }
-        const entre = res.slice(ne + 1, i).filter(plein);
-        if (entre.length && i - ne <= 5) entre.forEach(x => { x.nie = true; }); else nier(i + 1);
+        const entreTous = res.slice(ne + 1, i), entre = entreTous.filter(plein);
+        if (entre.length && i - ne <= 5) entre.forEach(x => marquer(x, `ne … ${j.w} (mot entre « ne » et « ${j.w} »)`));
+        else if (!nier(i + 1, `ne … ${j.w} (premier mot plein après « ${j.w} »)` + sautes(entreTous))) {
+          const m = entreTous.find(x => modal(x) || auxiliaire(x) === false && secours(x));   // « il ne sait pas »
+          if (m) marquer(m, `ne … ${j.w} (aucun mot plein : verbe entre « ne » et « ${j.w} » gardé)`);
+        }
         ne = -1; continue;
       }
-      if (w === 'manque' || w === 'manquent' || w === 'manquait' || w === 'manquer') { if (suiv === 'de' || suiv === 'd' || suiv === 'du' || suiv === 'des') nier(i + 1); continue; }
+      if (w === 'manque' || w === 'manquent' || w === 'manquait' || w === 'manquer') { if (suiv === 'de' || suiv === 'd' || suiv === 'du' || suiv === 'des') nier(i + 1, `« ${j.w} de »`); continue; }
       if (w === 'peu' && (res[i - 1] && sansAccents(res[i - 1].w) === 'un' || suiv === 'a')) continue;
-      if (SEULS.has(w) && !(w === 'pas' && ['seulement', 'que', 'uniquement'].includes(suiv))) nier(i + 1);
+      if (SEULS.has(w) && !(w === 'pas' && ['seulement', 'que', 'uniquement'].includes(suiv))) nier(i + 1, `« ${j.w} »`);
     }
     return res.filter(j => !j.ponct && !j.elision);
   }
@@ -984,9 +1040,9 @@ const Moteur = (() => {
   // Une forme compte comme présente si elle figure dans le corpus, ou son pluriel (« impliqués » atteste
   // « impliqué »). Les formes liées (pluriel -> singulier, féminin -> masculin présent) forment un groupe ;
   // sa forme de base est le masculin singulier s'il y en a un, sinon la forme la plus courte du corpus.
-  function regrouperAccords(formesCorpus) {
-    const presentes = new Set(formesCorpus);
-    for (const w of formesCorpus) for (const s of singuliers(w)) presentes.add(s);
+  function regrouperParRegles(formesCorpus, corpusEntier = formesCorpus) {
+    const presentes = new Set(corpusEntier);
+    for (const w of corpusEntier) for (const s of singuliers(w)) presentes.add(s);
     const parent = new Map();
     const racine = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
     const unir = (a, b) => { for (const x of [a, b]) if (!parent.has(x)) parent.set(x, x); parent.set(racine(a), racine(b)); };
@@ -1007,6 +1063,32 @@ const Moteur = (() => {
     }
     return base;
   }
+  // Avec le dictionnaire Lexique : la forme de base vient du dictionnaire (lemme des adjectifs et des noms,
+  // masculin singulier des participes), même si elle est absente du corpus. Les mots absents du
+  // dictionnaire suivent les règles de terminaison ci-dessus, guidées par le corpus. La Map renvoyée
+  // porte aussi .sources : forme -> d'où vient le regroupement (affiché dans « d'où ça vient ? »).
+  const NATURES = { A: 'adjectif', N: 'nom', V: 'verbe (participe)', D: 'adverbe', X: 'auxiliaire', P: 'pronom', O: 'autre' };
+  function regrouperAccords(formesCorpus, { dictionnaire = true } = {}) {
+    const connues = new Map(), inconnues = new Set();
+    for (const w of formesCorpus) {
+      const e = dictionnaire && !PAS_ACCORD.has(w) ? lexique(w) : null;
+      if (e) connues.set(w, e); else inconnues.add(w);
+    }
+    const base = regrouperParRegles(inconnues.size === formesCorpus.size ? formesCorpus : new Set(inconnues), formesCorpus);
+    const sources = new Map();
+    for (const [w, e] of connues) {
+      base.set(w, e.b || w);
+      sources.set(w, e.b ? `dictionnaire Lexique : ${NATURES[e.n] || e.n}, forme de base « ${e.b} »` : `dictionnaire Lexique : ${NATURES[e.n] || e.n}, déjà sous sa forme de base`);
+    }
+    for (const w of inconnues) {
+      const b = base.get(w);
+      const eb = b !== w ? lexique(b) : null;               // rattachée par règle à une forme du dictionnaire
+      if (eb && eb.b) base.set(w, eb.b);
+      sources.set(w, base.get(w) !== w ? 'règle de terminaison (mot absent du dictionnaire)' : PAS_ACCORD.has(w) ? 'exception : pas un accord (« la moyenne »)' : 'absent du dictionnaire, aucune règle applicable');
+    }
+    base.sources = sources;
+    return base;
+  }
   // Libellé d'un groupe : « sérieux·se », « investi·e », « attentif·ve » ; « difficulté » s'il n'y a que des pluriels.
   function libelleGroupe(b, membres) {
     const fem = membres.filter(w => w !== b && !singuliers(w).includes(b) && !(w.endsWith('s') && w.slice(0, -1) === b));
@@ -1023,10 +1105,16 @@ const Moteur = (() => {
     const base = regrouperAccords(formes), membres = new Map();
     for (const [w, b] of base) (membres.get(b) || membres.set(b, []).get(b)).push(w);
     const res = new Map();
-    for (const [b, ms] of membres) { const g = { libelle: libelleGroupe(b, ms), formes: ms.sort() }; for (const w of ms) res.set(w, g); }
+    for (const [b, ms] of membres) {
+      const g = { libelle: libelleGroupe(b, ms), base: b, formes: ms.sort(), sources: Object.fromEntries(ms.map(w => [w, base.sources.get(w)])) };
+      for (const w of ms) res.set(w, g);
+    }
     return res;
   }
 
+  // Mots de structure : ils disent le type de bulletin (trimestres ou semestres, collège ou lycée), pas le jugement porté.
+  const STRUCTURE = new Set('trimestre semestre annee eleve classe bilan resultat periode'.split(' '));
+  const motDeStructure = w => STRUCTURE.has(sansAccents(w).replace(/s$/, ''));
   function specificites(lignesNotes, { min = 3, seuil = 0.05, max = 40, regrouper = true, negations = true } = {}) {
     const N = { F: 0, G: 0 }, c = new Map();
     const groupes = regrouper ? groupesDeFormes(lignesNotes) : null;
@@ -1038,6 +1126,7 @@ const Moteur = (() => {
         const w = j.w;
         if (w.length < 3 || OUTILS.has(w)) continue;
         const g = groupes && groupes.get(w);
+        if (motDeStructure(w) || (g && motDeStructure(g.base))) continue;
         const nie = negations && !!j.nie;
         const k = (nie ? 'pas ' : '') + (g ? g.libelle : w);
         if (vus.has(k)) continue;
@@ -1061,6 +1150,61 @@ const Moteur = (() => {
       F: res.filter(r => r.partF > r.partG && r.p < seuil).sort(tri).slice(0, max),
       G: res.filter(r => r.partG > r.partF && r.p < seuil).sort(tri).slice(0, max),
     };
+  }
+
+  // ---------------------------------------------------------------- provenance (« d'où ça vient ? »)
+  // Toutes les occurrences d'un mot affiché par l'appli, avec la lecture faite par l'outil.
+  // cible : { type: 'specificite', mot: 'sérieux·se' | 'pas sérieux·se' } (mêmes clés que specificites),
+  //         { type: 'famille', cle } (mots comptés dans la famille, ou repérés par ses racines et comptés ailleurs),
+  //         { type: 'frequent', mot } (mot sans accent de « Mots les plus fréquents »).
+  // Renvoie { occurrences, appreciations, F, G } ; F et G comptent les appréciations.
+  const ancreBulletin = l => 'bulletin-' + [l.eleve, l.periode, l.annee].map(x => sansAccents(String(x || '')).replace(/[^A-Za-z0-9]+/g, '')).join('-');
+  function provenance(lignesNotes, cible, { regrouper = true, negations = true, max = 500 } = {}) {
+    const groupes = cible.type === 'specificite' && regrouper ? groupesDeFormes(lignesNotes) : null;
+    const titre = k => k ? CATEGORIES[k].titre : null;
+    const occ = [], vues = new Set();
+    for (const l of lignesNotes) {
+      const t = l.appreciation || '';
+      if (!t) continue;
+      const trouves = [];
+      if (cible.type === 'famille') {
+        for (const x of motsDesFamilles(t)) {
+          if (x.famille !== cible.cle && x.compteDans !== cible.cle) continue;
+          const lecture = [`racine « ${x.racine} » de la famille « ${titre(x.famille)} »`];
+          if (x.nie) lecture.push(`sous une négation (${x.regle})`);
+          lecture.push(x.compteDans ? `compté dans « ${titre(x.compteDans)} »` : 'non compté');
+          trouves.push({ debut: x.debut, fin: x.debut + x.mot.length, nie: x.nie, lecture: lecture.join(' ; ') });
+        }
+      } else {
+        for (const j of jetons(t)) {
+          let ok;
+          if (cible.type === 'frequent') ok = sansAccents(j.w) === cible.mot;
+          else {
+            const g = groupes && groupes.get(j.w);
+            ok = ((negations && j.nie ? 'pas ' : '') + (g ? g.libelle : j.w)) === cible.mot;
+          }
+          if (!ok) continue;
+          const g = groupes && groupes.get(j.w);
+          const lecture = [];
+          if (cible.type === 'specificite') lecture.push(g && g.formes.length > 1 ? `forme « ${j.w} » du groupe ${g.formes.join(', ')} — ${g.sources[j.w]}` : `forme « ${j.w} »${g ? ' — ' + g.sources[j.w] : ''}`);
+          lecture.push(j.nie ? `sous une négation : ${j.regle}` : 'pas de négation repérée');
+          const fam = motsDesFamilles(t).filter(x => x.debut >= j.debut && x.debut < j.fin);
+          for (const x of fam) lecture.push(`famille : racine « ${x.racine} » (${titre(x.famille)}) → ${x.compteDans ? 'compté dans « ' + titre(x.compteDans) + ' »' : 'non compté'}`);
+          if (!fam.length) lecture.push('dans aucune famille de mots');
+          trouves.push({ debut: j.debut, fin: j.fin, nie: !!j.nie, lecture: lecture.join(' ; ') });
+        }
+      }
+      trouves.sort((a, b) => a.debut - b.debut);
+      for (const x of trouves) {
+        vues.add(l);
+        if (occ.length < max) occ.push({ eleve: l.eleve, genre: l.genre_eleve, classe: l.classe, periode: l.periode, annee: l.annee, matiere: l.matiere,
+          profs: l.profs, note: l.moyenne_eleve, avant: t.slice(Math.max(0, x.debut - 70), x.debut), mot: t.slice(x.debut, x.fin),
+          apres: t.slice(x.fin, x.fin + 70), nie: x.nie, lecture: x.lecture, ancre: ancreBulletin(l) });
+      }
+    }
+    const app = [...vues];
+    return { occurrences: occ, total: occ.length < max ? occ.length : null, appreciations: app.length,
+      F: app.filter(l => l.genre_eleve === 'F').length, G: app.filter(l => l.genre_eleve === 'G').length };
   }
 
   // ---------------------------------------------------------------- concordancier
@@ -1143,7 +1287,7 @@ const Moteur = (() => {
 
   return { elementsDepuisPdfjs, couleursCarres, lireDocument, lirePage, decouperNom, construireTable, pseudonymiser, verifierFuites,
     tableauNotes, tableauEleves, tableauCompetences, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
-    CATEGORIES, definirCategories, estListeParDefaut, definirNegationsFamilles, negationsFamilles, motsDesFamilles, questionNegations, specificites, concordance, regrouperAccords, groupesDeFormes, motsDe, jetons, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
+    CATEGORIES, definirCategories, estListeParDefaut, definirNegationsFamilles, negationsFamilles, motsDesFamilles, questionNegations, specificites, concordance, regrouperAccords, groupesDeFormes, motsDe, jetons, lexique, lexiqueCharge, provenance, ancreBulletin, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
 })();
 
 if (typeof module !== 'undefined') module.exports = Moteur;

@@ -351,6 +351,16 @@
     // lexique
     const lex = M.lexiqueParGenre(notes);
     const tranches = [['toutes notes', null], ['moyenne < 10', l => l.moyenne_eleve != null && l.moyenne_eleve < 10], ['10 à 14', l => l.moyenne_eleve != null && l.moyenne_eleve >= 10 && l.moyenne_eleve < 14], ['14 et plus', l => l.moyenne_eleve != null && l.moyenne_eleve >= 14]];
+    // « d'où ça vient ? » : bouton à côté de chaque mot ou famille, panneau ouvert sous lui
+    const optProv = { regrouper: etat.regrouperAccords !== false, negations: etat.separerNegations !== false };
+    const memeCible = c => etat.provenance && etat.provenance.type === c.type && etat.provenance.mot === c.mot && etat.provenance.cle === c.cle;
+    const boutonProv = c => P.rapport ? '' : ` <button class="prov${memeCible(c) ? ' ouvert' : ''}" data-type="${c.type}"${c.mot != null ? ` data-mot="${esc(c.mot)}"` : ''}${c.cle ? ` data-cle="${esc(c.cle)}"` : ''} title="D'où ça vient ? Phrases sources et lecture de l'outil">${memeCible(c) ? '▾' : '?'} d'où ?</button>`;
+    const panneau = c => {
+      if (P.rapport || !memeCible(c)) return '';
+      const r = M.provenance(notes, c, optProv);
+      return `<div class="panneau-prov"><p><strong>${r.appreciations}</strong> appréciation(s) : ${r.F} de filles, ${r.G} de garçons${r.appreciations - r.F - r.G ? `, ${r.appreciations - r.F - r.G} de genre inconnu` : ''} ; <strong>${r.total ?? r.occurrences.length + '+'}</strong> occurrence(s). Données pseudonymisées.</p>
+        ${r.occurrences.length ? `<div class="defile"><table><thead><tr><th>Élève</th><th>Classe, période</th><th>Matière, prof.</th><th>Note</th><th>Phrase</th><th>Lecture par l'outil</th><th>Fiche</th></tr></thead><tbody>${r.occurrences.map(o => `<tr><td>${esc(o.eleve)} <span class="petit">(${esc(o.genre)})</span></td><td class="petit">${esc(o.classe || '?')}<br>${esc(o.periode || '')}</td><td class="petit">${esc(o.matiere)}<br>${esc(o.profs)}</td><td>${o.note != null ? fmt(o.note) : '—'}</td><td class="conc">…${esc(o.avant)}<mark>${esc(o.mot)}</mark>${esc(o.apres)}…</td><td class="petit lecture">${esc(o.lecture)}</td><td><a href="#${o.ancre}" class="vers-bulletin" data-ancre="${o.ancre}">voir</a></td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+    };
     const ligneLex = (titre, f, g, k) => `<tr><td>${titre}</td><td>${f && f.n ? pct(f[k], f.n) + ' %' : '—'}</td><td>${g && g.n ? pct(g[k], g.n) + ' %' : '—'}</td><td>${f && g && f.n && g.n ? signe(pct(f[k], f.n) - pct(g[k], g.n), 0) + ' pts' : '—'}</td></tr>`;
     const defaut = M.estListeParDefaut();
     h += `<section><h3>4. Appréciations : les mots employés</h3>
@@ -369,7 +379,7 @@
       <div class="defile"><table><thead><tr><th>Famille de mots</th><th>Filles</th><th>Garçons</th><th>Écart</th></tr></thead><tbody>
       <tr><td>Nombre d'appréciations</td><td>${lex.F ? lex.F.n : 0}</td><td>${lex.G ? lex.G.n : 0}</td><td></td></tr>
       <tr><td>Longueur moyenne (mots)</td><td>${lex.F ? fmt(lex.F.mots / lex.F.n, 1) : '—'}</td><td>${lex.G ? fmt(lex.G.mots / lex.G.n, 1) : '—'}</td><td></td></tr>
-      ${Object.entries(M.CATEGORIES).map(([k, c]) => ligneLex(c.titre, lex.F, lex.G, k)).join('')}
+      ${Object.entries(M.CATEGORIES).map(([k, c]) => { const cib = { type: 'famille', cle: k }; return ligneLex(c.titre + boutonProv(cib), lex.F, lex.G, k) + (memeCible(cib) ? `<tr class="ligne-prov"><td colspan="4">${panneau(cib)}</td></tr>` : ''); }).join('')}
       ${ligneLex('Tutoiement (« tu », « te »…)', lex.F, lex.G, 'tu')}
       ${ligneLex('Prénom de l\'élève cité', lex.F, lex.G, 'prenom')}
       </tbody></table></div>
@@ -377,18 +387,22 @@
       <div class="defile"><table><thead><tr><th>Tranche</th>${Object.values(M.CATEGORIES).map(c => `<th>${esc(c.titre)}<br><span class="petit">F / G</span></th>`).join('')}</tr></thead><tbody>
       ${tranches.map(([t, f]) => { const x = M.lexiqueParGenre(notes, f); return `<tr><td>${t} <span class="petit">(${x.F ? x.F.n : 0} F, ${x.G ? x.G.n : 0} G)</span></td>${Object.keys(M.CATEGORIES).map(k => `<td>${x.F && x.F.n ? pct(x.F[k], x.F.n) : '—'} / ${x.G && x.G.n ? pct(x.G[k], x.G.n) : '—'} %</td>`).join('')}</tr>`; }).join('')}
       </tbody></table></div>
-      <h4>Mots les plus fréquents</h4><div class="deux"><div><h5>Filles</h5><p class="mots">${M.motsFrequents(notes, 'F').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div><div><h5>Garçons</h5><p class="mots">${M.motsFrequents(notes, 'G').map(([w, n]) => `${esc(w)} <span>${n}</span>`).join(' · ') || '—'}</p></div></div>`;
+      <h4>Mots les plus fréquents</h4>${(() => {
+        const listes = ['F', 'G'].map(g => M.motsFrequents(notes, g));
+        const ouvert = etat.provenance && etat.provenance.type === 'frequent' && listes.some(l => l.some(([w]) => w === etat.provenance.mot)) ? etat.provenance : null;
+        return `<div class="deux">${['Filles', 'Garçons'].map((titre, i) => `<div><h5>${titre}</h5><p class="mots">${listes[i].map(([w, n]) => P.rapport ? `${esc(w)} <span>${n}</span>` : `<button class="prov mot-freq${ouvert && ouvert.mot === w ? ' ouvert' : ''}" data-type="frequent" data-mot="${esc(w)}" title="D'où ça vient ?">${esc(w)}</button> <span>${n}</span>`).join(' · ') || '—'}</p></div>`).join('')}</div>${ouvert ? panneau(ouvert) : ''}`;
+      })()}`;
 
     // spécificités : vocabulaire propre à chaque genre, sans liste fixée à l'avance
     const regrouper = etat.regrouperAccords !== false;
     const negations = etat.separerNegations !== false;
     const spec = M.specificites(notes, { min: 3, seuil: 0.05, regrouper, negations });
-    const ligneSpec = r => `<tr><td>${P.rapport ? esc(r.mot) : `<button class="lien-mot" data-mot="${esc(r.mot)}" title="${esc(r.formes.join(', '))}">${esc(r.mot)}</button>`}${r.formes.length > 1 ? `<br><span class="petit">${esc(r.formes.join(', '))}</span>` : ''}</td><td>${Math.round(100 * r.partF)} % <span class="petit">(${r.nF})</span></td><td>${Math.round(100 * r.partG)} % <span class="petit">(${r.nG})</span></td><td>${fmt(r.g2, 1)}</td><td>${r.p < 0.001 ? '&lt; 0,001' : fmt(r.p, 3)}</td></tr>`;
+    const ligneSpec = r => { const cib = { type: 'specificite', mot: r.mot }; return `<tr><td>${P.rapport ? esc(r.mot) : `<button class="lien-mot" data-mot="${esc(r.mot)}" title="${esc(r.formes.join(', '))}">${esc(r.mot)}</button>`}${boutonProv(cib)}${r.formes.length > 1 ? `<br><span class="petit">${esc(r.formes.join(', '))}</span>` : ''}</td><td>${Math.round(100 * r.partF)} % <span class="petit">(${r.nF})</span></td><td>${Math.round(100 * r.partG)} % <span class="petit">(${r.nG})</span></td><td>${fmt(r.g2, 1)}</td><td>${r.p < 0.001 ? '&lt; 0,001' : fmt(r.p, 3)}</td></tr>` + (memeCible(cib) ? `<tr class="ligne-prov"><td colspan="5">${panneau(cib)}</td></tr>` : ''); };
     const tableSpec = (l, titre) => `<div><h5>${titre}</h5>${l.length ? `<div class="defile"><table><thead><tr><th>Mot</th><th>Appr. filles</th><th>Appr. garçons</th><th>G²</th><th>p</th></tr></thead><tbody>${l.map(ligneSpec).join('')}</tbody></table></div>` : '<p class="petit">Aucun mot significativement plus fréquent.</p>'}</div>`;
     h += `<h4>4b. Spécificités : le vocabulaire propre à chaque genre (sans liste a priori)</h4>
-      <p class="aide">Tous les mots des appréciations sont examinés (hors mots outils : le, de, est…). Pour chacun, on compare la part des appréciations des filles et des garçons qui le contiennent, avec le test du rapport de vraisemblance G² (Dunning, 1993), méthode classique de la lexicométrie. Ne sont listés que les mots présents dans au moins 3 appréciations et dont l'écart est peu probable par hasard (p &lt; 0,05), du plus au moins marqué. Avec beaucoup de mots testés, quelques-uns sortent par hasard : vérifiez-les dans le concordancier${P.rapport ? '' : ' (cliquez sur un mot)'}.</p>
-      <p class="aide"><strong>Masculin et féminin ${regrouper ? 'regroupés' : 'comptés à part'}.</strong> Les professeurs accordent les adjectifs avec le genre de l'élève : « sérieuse » pour une fille, « sérieux » pour un garçon. Compter ces formes à part ne fait que retrouver le genre de l'élève et masque les vraies différences de vocabulaire. ${regrouper ? 'Les formes d\'un même mot (masculin, féminin, pluriel) sont donc comptées ensemble, sous la forme « sérieux·se » ou « investi·e » ; les formes regroupées sont indiquées sous le mot. Le regroupement suit des règles de terminaison (-euse/-eux, -ive/-if, -ée/-é…) et ne rattache une forme à une autre que si les deux figurent dans les appréciations.' : 'Ici chaque forme est comptée à part : les accords ressortent comme des spécificités sans être un choix de vocabulaire.'}</p>
-      <p class="aide"><strong>Négations ${negations ? 'séparées' : 'non séparées'}.</strong> « Pas sérieux » dit le contraire de « sérieux ». ${negations ? 'Un mot employé sous une négation est donc compté à part, sous la forme « pas sérieux·se » : « n\'est pas (assez) sérieuse », « ne participe pas », « manque de rigueur », « sans difficulté », « peu investi », « aucun effort », « jamais »… La portée de la négation est le premier mot plein qui la suit (ou le verbe entre « ne » et « pas ») et s\'arrête à la ponctuation : « pas assez sérieuse et investie » ne nie que « sérieuse ». Vérifiez dans le concordancier.' : 'Ici « pas sérieux » est compté comme « sérieux ».'}</p>
+      <p class="aide">Tous les mots des appréciations sont examinés, hors mots outils (le, de, est…) et mots de structure qui disent le type de bulletin plutôt que le jugement (trimestre, semestre, année, élève, classe, bilan, résultat, période). Pour chacun, on compare la part des appréciations des filles et des garçons qui le contiennent, avec le test du rapport de vraisemblance G² (Dunning, 1993), méthode classique de la lexicométrie. Ne sont listés que les mots présents dans au moins 3 appréciations et dont l'écart est peu probable par hasard (p &lt; 0,05), du plus au moins marqué. Avec beaucoup de mots testés, quelques-uns sortent par hasard : vérifiez-les dans le concordancier${P.rapport ? '' : ' (cliquez sur un mot)'}.</p>
+      <p class="aide"><strong>Masculin et féminin ${regrouper ? 'regroupés' : 'comptés à part'}.</strong> Les professeurs accordent les adjectifs avec le genre de l'élève : « sérieuse » pour une fille, « sérieux » pour un garçon. Compter ces formes à part ne fait que retrouver le genre de l'élève et masque les vraies différences de vocabulaire. ${regrouper ? 'Les formes d\'un même mot (masculin, féminin, pluriel) sont donc comptées ensemble, sous la forme « sérieux·se » ou « investi·e » ; les formes regroupées sont indiquées sous le mot. La forme de base vient du dictionnaire Lexique 3.83 (lemme des adjectifs et des noms, masculin des participes) ; pour un mot absent du dictionnaire, des règles de terminaison (-euse/-eux, -ive/-if, -ée/-é…) ne rattachent une forme à une autre que si les deux figurent dans les appréciations. Le bouton « d\'où ? » montre la source de chaque regroupement.' : 'Ici chaque forme est comptée à part : les accords ressortent comme des spécificités sans être un choix de vocabulaire.'}</p>
+      <p class="aide"><strong>Négations ${negations ? 'séparées' : 'non séparées'}.</strong> « Pas sérieux » dit le contraire de « sérieux ». ${negations ? 'Un mot employé sous une négation est donc compté à part, sous la forme « pas sérieux·se » : « n\'est pas (assez) sérieuse », « ne participe pas », « manque de rigueur », « sans difficulté », « peu investi », « aucun effort », « jamais »… La portée de la négation est le premier mot plein qui la suit (ou le verbe entre « ne » et « pas ») : les pronoms, les verbes modaux (falloir, devoir, pouvoir, laisser…), les auxiliaires et les adverbes sont sautés d\'après le dictionnaire Lexique (« il ne faut pas avoir peur » nie « peur », « sans vous laisser distraire » nie « distraire »). Elle s\'arrête à la ponctuation : « pas assez sérieuse et investie » ne nie que « sérieuse ». Vérifiez dans le concordancier.' : 'Ici « pas sérieux » est compté comme « sérieux ».'}</p>
       ${P.rapport ? '' : `<p><label><input type="checkbox" id="regrouper-accords"${regrouper ? ' checked' : ''}> Regrouper masculin et féminin (recommandé)</label>
         <label><input type="checkbox" id="separer-negations"${negations ? ' checked' : ''}> Compter à part les mots sous une négation (recommandé)</label></p>`}
       ${spec.N.F && spec.N.G ? `<div class="deux">${tableSpec(spec.F, `Plus employés pour les filles (${spec.N.F} appréciations)`)}${tableSpec(spec.G, `Plus employés pour les garçons (${spec.N.G} appréciations)`)}</div>` : '<p class="petit">Il faut des appréciations de filles et de garçons.</p>'}`;
@@ -455,7 +469,7 @@
     const tri = [...bs].sort((a, b) => +a.eleve.slice(1) - +b.eleve.slice(1) || String(a.annee).localeCompare(b.annee) || ORDRE_PERIODES(a.periode) - ORDRE_PERIODES(b.periode));
     const genre = g => ({ F: 'fille', G: 'garçon' }[g] || 'genre non renseigné');
     return `<h2>Bulletins pseudonymisés</h2><p class="petit">${tri.length} bulletin(s). Codes : E = élève, P = professeur ; [NOM], [LIEU] : mots retirés à l'étape 3.</p>` +
-      tri.map(b => `<article class="bulletin"><h3>${esc(b.eleve)} <span class="petit">(${genre(b.genre)})</span> — ${esc(b.classe || '?')} — ${esc(b.periode || '?')} ${esc(b.annee || '')}</h3>
+      tri.map(b => `<article class="bulletin" id="${M.ancreBulletin(b)}"><h3>${esc(b.eleve)} <span class="petit">(${genre(b.genre)})</span> — ${esc(b.classe || '?')} — ${esc(b.periode || '?')} ${esc(b.annee || '')}</h3>
         ${b.profsPrincipaux.length ? `<p class="petit">Professeur(s) principal(aux) : ${esc(b.profsPrincipaux.join(', '))}${b.effectif ? ` — ${b.effectif} élèves` : ''}</p>` : ''}
         <div class="defile"><table><thead><tr><th>Matière</th><th>Prof.</th><th>Élève</th><th>Classe</th><th>Min – max</th><th>Niveau (1-4)</th><th>Appréciation</th></tr></thead><tbody>
         ${b.matieres.map(m => `<tr><td>${esc(m.matiere)}${m.rang ? `<br><span class="petit">rang ${m.rang}${m.rangSur ? '/' + m.rangSur : ''}</span>` : ''}</td><td>${esc(m.profs.join(', '))}</td><td><strong>${m.moyEleve != null ? fmt(m.moyEleve) : esc(m.statut || '—')}</strong></td><td>${fmt(m.moyClasse)}</td><td>${m.min != null ? fmt(m.min) + ' – ' + fmt(m.max) : '—'}</td><td>${m.position != null ? fmt(m.position) : '—'}${m.competences.length ? `<details><summary class="petit">${m.competences.length} compétence(s)</summary><ul class="petit">${m.competences.map(c => `<li>${c.position != null ? fmt(c.position) : '—'} : ${esc(c.libelle)}</li>`).join('')}</ul></details>` : ''}</td><td>${esc(m.appreciation)}</td></tr>`).join('')}
@@ -558,6 +572,22 @@
   };
   document.addEventListener('click', ev => {
     const b = ev.target.closest('.lien-mot'); if (b) chercherMot(b.dataset.mot, true);
+    const pv = ev.target.closest('button.prov');
+    if (pv) {
+      const c = { type: pv.dataset.type, mot: pv.dataset.mot, cle: pv.dataset.cle };
+      const ferme = etat.provenance && etat.provenance.type === c.type && etat.provenance.mot === c.mot && etat.provenance.cle === c.cle;
+      etat.provenance = ferme ? null : c;
+      const y = pv.getBoundingClientRect().top;
+      afficherAnalyses();
+      const sel = `button.prov[data-type="${c.type}"]` + (c.mot != null ? `[data-mot="${CSS.escape(c.mot)}"]` : '') + (c.cle ? `[data-cle="${CSS.escape(c.cle)}"]` : '');
+      const n = document.querySelector(sel); if (n) window.scrollBy(0, n.getBoundingClientRect().top - y);
+    }
+    const vb = ev.target.closest('a.vers-bulletin');
+    if (vb) {
+      ev.preventDefault();
+      const d = $('#vue-bulletins'); if (d.hidden || !d.innerHTML) { d.hidden = false; d.innerHTML = vueBulletins(etat.res.bulletins); }
+      const cible = document.getElementById(vb.dataset.ancre); if (cible) { cible.scrollIntoView({ block: 'start' }); cible.classList.add('surligne'); setTimeout(() => cible.classList.remove('surligne'), 2500); }
+    }
     if (ev.target.id === 'conc-chercher') chercherMot($('#conc-mot').value);
     if (ev.target.id === 'familles-appliquer') appliquerFamilles($('#familles-texte').value);
     if (ev.target.id === 'familles-defaut') { M.definirCategories(null); afficherAnalyses(); }
