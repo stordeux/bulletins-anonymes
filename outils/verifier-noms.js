@@ -33,13 +33,15 @@ const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
   // Exclus de la recherche : le code de pdf.js (bibliothèque de tiers, dont des noms de variables
   // ressemblent à des noms), la liste publique des prénoms INSEE, et le nom complet de l'auteur
   // tel qu'il est écrit dans LICENCE.txt (« Copyright (c) <année> <Prénom Nom>. »).
+  // La ligne de données de Lexique (LEXIQUE_FR, mots du français publics, codés par préfixe) est exclue de même :
+  // des noms de famille qui sont aussi des mots courants y figurent.
   const SANS_PDFJS = t => t.replace(/<script>\/\* outils\/node_modules\/[\s\S]*?<\/script>/g, '');
   const AUTEUR = norm(/Copyright \(c\) \d{4} ([^.\r\n]+)\./.exec(fs.readFileSync(path.join(racine, 'LICENCE.txt'), 'utf8'))[1].trim());
   const pageBrute = fs.readFileSync(path.join(racine, 'bulletins.html'));
   for (const [f, t0] of textes) {
     let t1 = t0;
     if (f.endsWith('.zip')) t1 = t1.split(pageBrute.toString('utf8')).join(SANS_PDFJS(pageBrute.toString('utf8')));
-    t1 = SANS_PDFJS(t1).split('\n').filter(l => !/PRENOMS_INSEE = "/.test(l)).join('\n');
+    t1 = SANS_PDFJS(t1).split('\n').filter(l => !/(PRENOMS_INSEE|LEXIQUE_FR) = "/.test(l)).join('\n');
     const t = norm(t1).split(AUTEUR).join('').split(AUTEUR.replace(/ /g, '.') + '@').join('@');  // et son adresse prenom.nom@
     for (const w of noms) if (new RegExp(`(?<![A-Z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Z0-9])`).test(t)) { trouves++; console.log(`NOM TROUVÉ : ${w} dans ${path.relative(racine, f)}`); }
   }
