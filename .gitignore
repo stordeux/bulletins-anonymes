@@ -8,3 +8,4 @@ SORTIES/
 dist/
 tests/genere/
 tests/genere-test/
+__pycache__/
