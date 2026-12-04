@@ -1451,18 +1451,21 @@ const Moteur = (() => {
   // ---------------------------------------------------------------- exports
   // Lecture phrase par phrase des appréciations (lectures.csv) : mots niés et mots attendus selon les règles de l'appli.
   // Sert à vérifier la lecture, à la main ou avec un relecteur séparé (voir relecteur/ dans le dépôt).
+  // Familles de mots en vigueur (titre, famille contraire) et réglage des mots niés : pour refaire les comptes ailleurs.
+  const famillesExport = () => ({ negations: NEG_FAMILLES, familles: Object.fromEntries(Object.entries(CATEGORIES).map(([k, c]) => [k, { titre: c.titre, contraire: c.contraire, racines: c.racines }])) });
   function tableauLectures(lignesNotes) {
     const res = [];
-    for (const l of lignesNotes) {
+    lignesNotes.forEach((l, n) => {
       const phrases = String(l.appreciation || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(s => /\p{L}/u.test(s));
       phrases.forEach((s, i) => {
         const js = jetons(s);
-        res.push({ eleve: l.eleve, genre_eleve: l.genre_eleve, classe: l.classe, annee: l.annee, periode: l.periode, matiere: l.matiere, profs: l.profs,
+        res.push({ appreciation: n + 1, eleve: l.eleve, genre_eleve: l.genre_eleve, classe: l.classe, annee: l.annee, periode: l.periode, matiere: l.matiere, profs: l.profs,
           num_phrase: i + 1, phrase: s,
           mots_nies: js.filter(j => j.nie).map(j => j.w).join(' | '),
-          mots_attendus: js.filter(j => j.attente && !j.nie).map(j => j.w).join(' | ') });
+          mots_attendus: js.filter(j => j.attente && !j.nie).map(j => j.w).join(' | '),
+          mots_familles: motsDesFamilles(s).map(x => `${x.mot.toLowerCase()}>${x.famille}`).join(' | ') });
       });
-    }
+    });
     return res;
   }
   function versCsv(lignes, colonnes) {
@@ -1504,7 +1507,7 @@ const Moteur = (() => {
   }
 
   return { elementsDepuisPdfjs, couleursCarres, lireDocument, lirePage, decouperNom, construireTable, pseudonymiser, verifierFuites,
-    tableauNotes, tableauEleves, tableauCompetences, tableauLectures, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
+    tableauNotes, tableauEleves, tableauCompetences, tableauLectures, famillesExport, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
     CATEGORIES, definirCategories, estListeParDefaut, definirNegationsFamilles, negationsFamilles, motsDesFamilles, questionNegations, specificites, concordance, regrouperAccords, groupesDeFormes, motsDe, jetons, lexique, lexiqueCharge, provenance, ancreBulletin, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
 })();
 

@@ -23,6 +23,6 @@ Mesure (essai du 2026-12-04, 5 000 phrases fictives jamais vues, `tests/reseau/R
 ## Utilisation
 1. Dans l'appli (version 1.5.0 ou plus), exporter l'archive pseudonymisée : elle contient `lectures.csv`.
 2. `venv\Scripts\python relecteur.py <archive .zip ou lectures.csv>`
-3. Ouvrir `relecture.html` (écrit à côté de l'archive) : phrases en désaccord, mots niés en rouge, attendus en bleu.
+3. Ouvrir `relecture.html` (écrit à côté de l'archive) : en tête, vos familles de mots par genre, selon l'appli et selon le relecteur (de combien l'écart filles − garçons change) ; puis les phrases en désaccord, mots niés en rouge, attendus en bleu.
 
 Environ 30 secondes pour 900 phrases sur un portable.

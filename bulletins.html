@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Interdit toute connexion réseau : la page ne peut rien envoyer ni rien charger. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<meta name="version" content="1.5.0">
+<meta name="version" content="1.5.1">
 <title>Bulletins anonymes</title>
 <style id="css-rapport">
 :root { --encre: #1f2328; --doux: #57606a; --fond: #ffffff; --carte: #f6f8fa; --bord: #d0d7de; --accent: #1a5fb4;
@@ -152,7 +152,7 @@ footer { color: var(--doux); font-size: .85rem; border-top: 1px solid var(--bord
 
 <footer>
   <p><button id="vider">Tout effacer</button> — ou fermez simplement l'onglet : rien n'est enregistré. <button class="signaler">Signaler un problème</button></p>
-  <p>Bulletins anonymes 1.5.0 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Dictionnaire : extrait de Lexique 3.83 (B. New, C. Pallier et al., lexique.org), licence CC BY-SA 4.0. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
+  <p>Bulletins anonymes 1.5.1 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Dictionnaire : extrait de Lexique 3.83 (B. New, C. Pallier et al., lexique.org), licence CC BY-SA 4.0. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
 </footer>
 </main>
 
@@ -1676,18 +1676,21 @@ const Moteur = (() => {
   // ---------------------------------------------------------------- exports
   // Lecture phrase par phrase des appréciations (lectures.csv) : mots niés et mots attendus selon les règles de l'appli.
   // Sert à vérifier la lecture, à la main ou avec un relecteur séparé (voir relecteur/ dans le dépôt).
+  // Familles de mots en vigueur (titre, famille contraire) et réglage des mots niés : pour refaire les comptes ailleurs.
+  const famillesExport = () => ({ negations: NEG_FAMILLES, familles: Object.fromEntries(Object.entries(CATEGORIES).map(([k, c]) => [k, { titre: c.titre, contraire: c.contraire, racines: c.racines }])) });
   function tableauLectures(lignesNotes) {
     const res = [];
-    for (const l of lignesNotes) {
+    lignesNotes.forEach((l, n) => {
       const phrases = String(l.appreciation || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(s => /\p{L}/u.test(s));
       phrases.forEach((s, i) => {
         const js = jetons(s);
-        res.push({ eleve: l.eleve, genre_eleve: l.genre_eleve, classe: l.classe, annee: l.annee, periode: l.periode, matiere: l.matiere, profs: l.profs,
+        res.push({ appreciation: n + 1, eleve: l.eleve, genre_eleve: l.genre_eleve, classe: l.classe, annee: l.annee, periode: l.periode, matiere: l.matiere, profs: l.profs,
           num_phrase: i + 1, phrase: s,
           mots_nies: js.filter(j => j.nie).map(j => j.w).join(' | '),
-          mots_attendus: js.filter(j => j.attente && !j.nie).map(j => j.w).join(' | ') });
+          mots_attendus: js.filter(j => j.attente && !j.nie).map(j => j.w).join(' | '),
+          mots_familles: motsDesFamilles(s).map(x => `${x.mot.toLowerCase()}>${x.famille}`).join(' | ') });
       });
-    }
+    });
     return res;
   }
   function versCsv(lignes, colonnes) {
@@ -1729,7 +1732,7 @@ const Moteur = (() => {
   }
 
   return { elementsDepuisPdfjs, couleursCarres, lireDocument, lirePage, decouperNom, construireTable, pseudonymiser, verifierFuites,
-    tableauNotes, tableauEleves, tableauCompetences, tableauLectures, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
+    tableauNotes, tableauEleves, tableauCompetences, tableauLectures, famillesExport, comparerFG, lexiqueParGenre, motsFrequents, analyseTexte,
     CATEGORIES, definirCategories, estListeParDefaut, definirNegationsFamilles, negationsFamilles, motsDesFamilles, questionNegations, specificites, concordance, regrouperAccords, groupesDeFormes, motsDe, jetons, lexique, lexiqueCharge, provenance, ancreBulletin, pKhi2un, welch, cohenD, moy, mediane, arrondi, versCsv, zip, cle, partFillesPrenom, proposerGenreEleve, motsSuspects };
 })();
 
@@ -2240,7 +2243,7 @@ if (typeof module !== 'undefined') module.exports = Moteur;
       ['demi_journees_absence, non_justifiees, retards', 'vie scolaire, si imprimée'], ['mention', 'félicitations, compliments, encouragements, avertissement…'],
       ['orientation', 'vœux et avis d\'orientation'], ['avis_conseil', 'avis de l\'équipe pédagogique / appréciation globale'], ['avis_cite_prenom', '1 si le prénom figurait dans l\'avis'],
     ].map(([a, b]) => col(a, esc(b))).join('')}</table>
-<h3>lectures.csv — une ligne par phrase d'appréciation</h3><table>${[['eleve, genre_eleve, classe, annee, periode, matiere, profs', 'comme dans notes.csv'], ['num_phrase, phrase', 'numéro et texte de la phrase (pseudonymisée)'], ['mots_nies', "mots que l'outil lit sous une négation (« n'est pas attentif » → attentif)"], ['mots_attendus', "mots que l'outil lit comme une attente, donc un reproche (« doit être plus attentif » → attentif)"]].map(([a, b]) => col(a, esc(b))).join('')}</table>
+<h3>lectures.csv — une ligne par phrase d'appréciation</h3><table>${[['appreciation', "numéro de la ligne de notes.csv d'où vient la phrase"], ['eleve, genre_eleve, classe, annee, periode, matiere, profs', 'comme dans notes.csv'], ['num_phrase, phrase', 'numéro et texte de la phrase (pseudonymisée)'], ['mots_nies', "mots que l'outil lit sous une négation (« n'est pas attentif » → attentif)"], ['mots_attendus', "mots que l'outil lit comme une attente, donc un reproche (« doit être plus attentif » → attentif)"], ['mots_familles', "mots des familles trouvés dans la phrase, sous la forme mot>famille (familles décrites dans familles.json)"]].map(([a, b]) => col(a, esc(b))).join('')}</table>
 <h3>competences.csv — une ligne par compétence évaluée</h3><table>${[['competence', 'libellé de la compétence'], ['position', 'niveau de 1 à 4 (moyenne si plusieurs évaluations)']].map(([a, b]) => col(a, esc(b))).join('')}</table>
 <h3>donnees.json</h3><p>Toutes les données pseudonymisées, structurées par bulletin (pour un traitement informatique).</p>`;
   }
@@ -2262,6 +2265,7 @@ if (typeof module !== 'undefined') module.exports = Moteur;
       { nom: 'eleves.csv', texte: M.versCsv(M.tableauEleves(bs)) },
       { nom: 'competences.csv', texte: M.versCsv(M.tableauCompetences(bs)) },
       { nom: 'lectures.csv', texte: M.versCsv(M.tableauLectures(M.tableauNotes(bs))) },
+      { nom: 'familles.json', texte: JSON.stringify(M.famillesExport(), null, 1) },
       { nom: 'donnees.json', texte: JSON.stringify({ produit_le: date, outil: 'Bulletins anonymes (sans IA)', bulletins: bs }, null, 1) },
       { nom: 'rapport.html', texte: rapport },
       { nom: 'dictionnaire.html', texte: pageAutonome('Dictionnaire des données', dictionnaire()) },

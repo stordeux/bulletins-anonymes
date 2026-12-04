@@ -22,14 +22,42 @@ def mots(phrase):
     return res
 
 def lire_lectures(chemin):
+    fam = None
     if chemin.lower().endswith('.zip'):
         with zipfile.ZipFile(chemin) as z:
             nom = next((n for n in z.namelist() if n.endswith('lectures.csv')), None)
             if not nom: sys.exit("Cette archive ne contient pas lectures.csv : refaites l'export avec l'appli 1.5.0 ou plus récente.")
             texte = z.read(nom).decode('utf-8-sig')
+            nf = next((n for n in z.namelist() if n.endswith('familles.json')), None)
+            if nf: fam = json.loads(z.read(nf).decode('utf-8'))
     else:
         texte = open(chemin, encoding='utf-8-sig').read()
-    return list(csv.DictReader(io.StringIO(texte), delimiter=';'))
+        pf = os.path.join(os.path.dirname(os.path.abspath(chemin)), 'familles.json')
+        if os.path.exists(pf): fam = json.load(open(pf, encoding='utf-8'))
+    return list(csv.DictReader(io.StringIO(texte), delimiter=';')), fam
+
+def compte_familles(lignes, lectures, fam):
+    # % d'appréciations (lignes de notes.csv) où au moins un mot compte dans chaque famille, par genre,
+    # comme le tableau 4a de l'appli : mot nié ou attendu → famille contraire (réglage « contraire » de l'appli).
+    F = fam['familles']; mode = fam.get('negations', 'contraire')
+    app = {}
+    for l, (nies, att) in zip(lignes, lectures):
+        g = l.get('genre_eleve')
+        if g not in ('F', 'G'): continue
+        cle = l.get('appreciation') or (l['eleve'], l.get('classe'), l.get('annee'), l.get('periode'), l.get('matiere'), l.get('profs'))
+        a = app.setdefault(cle, {'g': g, 'k': set()})
+        for e in (x.strip() for x in l.get('mots_familles', '').split('|') if x.strip()):
+            mot, k = e.rsplit('>', 1)
+            if k not in F: continue
+            if mot in att: dans = F[k]['contraire'] or k
+            elif mot in nies: dans = k if mode == 'garde' else (F[k]['contraire'] if mode == 'contraire' else None)
+            else: dans = k
+            if dans: a['k'].add(dans)
+    n = {'F': 0, 'G': 0}; c = {k: {'F': 0, 'G': 0} for k in F}
+    for a in app.values():
+        n[a['g']] += 1
+        for k in a['k']: c[k][a['g']] += 1
+    return n, c
 
 def charger(dossier):
     import torch, torch.nn as nn
@@ -70,7 +98,7 @@ def main():
     source = sys.argv[1]
     dossier = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'modele')
     sortie = sys.argv[3] if len(sys.argv) > 3 else os.path.dirname(os.path.abspath(source))
-    lignes = lire_lectures(source)
+    lignes, fam = lire_lectures(source)
     print(f'{len(lignes)} phrases à relire')
     R = relire(lignes, dossier)
     desaccords, stats = [], {'F': [0, 0], 'G': [0, 0], '?': [0, 0]}
@@ -89,6 +117,22 @@ def main():
     with open(os.path.join(sortie, 'relecture.csv'), 'w', encoding='utf-8-sig', newline='') as f:
         wr = csv.DictWriter(f, fieldnames=cols, delimiter=';'); wr.writeheader(); wr.writerows(desaccords)
     E = html.escape
+    tableau_fam = ''
+    if fam and lignes and 'mots_familles' in lignes[0]:
+        nA, cA = compte_familles(lignes, [(ens(l['mots_nies']), ens(l['mots_attendus'])) for l in lignes], fam)
+        nR, cR = compte_familles(lignes, [(set(x.lower() for x in r[0]), set(x.lower() for x in r[1])) for r in R], fam)
+        p = lambda a, b: 100 * a / b if b else 0
+        def cell(a, b): return f'{p(a, b):.0f} %'
+        ecart = lambda c, n: p(c['F'], n['F']) - p(c['G'], n['G'])
+        rangs = ''.join(f"<tr><td>{E(v['titre'])}</td><td>{cell(cA[k]['F'], nA['F'])}</td><td>{cell(cA[k]['G'], nA['G'])}</td><td>{ecart(cA[k], nA):+.0f} pts</td>"
+                        f"<td>{cell(cR[k]['F'], nR['F'])}</td><td>{cell(cR[k]['G'], nR['G'])}</td><td>{ecart(cR[k], nR):+.0f} pts</td>"
+                        f"<td><b>{ecart(cR[k], nR) - ecart(cA[k], nA):+.0f} pts</b></td></tr>" for k, v in fam['familles'].items())
+        tableau_fam = (f"<h2>Vos familles de mots : filles et garçons, selon l'appli et selon le relecteur</h2>"
+                       f"<p>Part des appréciations ({nA['F']} de filles, {nA['G']} de garçons) où au moins un mot compte dans la famille. "
+                       f"Un mot nié ou attendu compte dans la famille contraire, comme dans l'appli. La dernière colonne dit de combien "
+                       f"l'écart filles − garçons change quand on remplace la lecture de l'appli par celle du relecteur.</p>"
+                       f"<table><tr><th>Famille</th><th>Filles (appli)</th><th>Garçons (appli)</th><th>Écart (appli)</th>"
+                       f"<th>Filles (relecteur)</th><th>Garçons (relecteur)</th><th>Écart (relecteur)</th><th>Différence</th></tr>{rangs}</table>")
     def surligner(ph, rouges, bleus):
         out = []
         for m in re.finditer(r"[^\W_][\w-]*|\W+|_", ph):
@@ -116,7 +160,7 @@ par l'un ou par l'autre. Mesure du relecteur sur 5 000 phrases fictives jamais v
 justes (règles de l'appli : 99,8 % et 94,4 %). Il peut se tromper aussi.</p></div>
 <p><b>{len(lignes)}</b> phrases relues ; <b>{len(desaccords)}</b> désaccords ({pc(len(lignes), len(desaccords))}).
 Filles : {stats['F'][1]} sur {stats['F'][0]} phrases ({pc(*stats['F'])}) ; garçons : {stats['G'][1]} sur {stats['G'][0]} ({pc(*stats['G'])}).</p>
-<table><tr><th>Élève</th><th>Matière</th><th>Phrase</th><th>Appli (règles)</th><th>Relecteur</th></tr>{lignes_html}</table>
+{tableau_fam}<h2>Phrases en désaccord</h2><table><tr><th>Élève</th><th>Matière</th><th>Phrase</th><th>Appli (règles)</th><th>Relecteur</th></tr>{lignes_html}</table>
 </body></html>"""
     open(os.path.join(sortie, 'relecture.html'), 'w', encoding='utf-8').write(page)
     print(f"{len(desaccords)} désaccords. Résultats : {os.path.join(sortie, 'relecture.html')} et relecture.csv")
