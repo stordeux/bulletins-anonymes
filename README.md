@@ -78,13 +78,14 @@ Windows 10 et Mac (Safari) n'ont pas encore été testés.
 | `src/lexique.js` | extrait de Lexique 3.83 (CC BY-SA 4.0) : nature, forme de base ; produit par `python3 -I outils/lexique.py Lexique383.tsv` (source : http://www.lexique.org/databases/Lexique383/Lexique383.tsv, sha256 637ba37a767a66679c48371d673ece50cbf541b49a4e40e598963d4f3fbce52b) |
 | `outils/` | `construire.js` (page unique), `paquet.js` (archive), `verifier-noms.js` (contrôle avant push) |
 | `installeur/` | `installer.cmd`, `desinstaller.cmd`, licences des tiers |
-| `tests/` | `unitaires.js`, `tester.js`, `navigateur.js`, `faux_bulletins.py`, `parcours.js` |
+| `tests/` | `unitaires.js`, `tester.js`, `navigateur.js`, `faux_bulletins.py`, `parcours.js`, `negations.js` (banc d'essai des négations : ~8 000 phrases par gabarits et 768 phrases écrites indépendamment, `negations-independantes*.json`) |
 
 ```
 cd outils && npm install && cd ..       # pdf.js 3.11.174
 node outils/construire.js               # produit bulletins.html
 node outils/paquet.js                   # produit dist/BulletinsAnonymes.zip
 node tests/unitaires.js
+node tests/negations.js                 # précision et rappel du repérage des négations
 python tests/faux_bulletins.py faux && node tests/parcours.js chrome faux sortie
 ```
 
