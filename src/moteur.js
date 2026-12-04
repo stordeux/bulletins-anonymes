@@ -1039,7 +1039,7 @@ const Moteur = (() => {
       }
       // locutions sans négation : « sans cesse », « sans arrêt », « pas à pas », « à peu près », « si jamais »,
       // « pas » nom (« le pas chassé », « les pas de base »)
-      if (w === 'sans' && ['cesse', 'arret', 'relache', 'doute', 'faute'].includes(suiv)) { i++; continue; }
+      if (w === 'sans' && ['cesse', 'arret', 'relache', 'doute', 'faute', 'conteste', 'detour', 'encombre'].includes(suiv)) { i++; continue; }
       if (w === 'pas' && suiv === 'a' && res[i + 2] && res[i + 2].w === 'pas') { i += 2; continue; }
       if (w === 'peu' && res[i - 1] && ['à', 'a'].includes(res[i - 1].w) && suiv === 'pres') { i++; continue; }
       if (w === 'peu' && res[i - 1] && ['depuis', 'avant', 'sous', 'pour'].includes(res[i - 1].w)) continue;
@@ -1075,7 +1075,7 @@ const Moteur = (() => {
         const deSuit = deNeg && !res.slice(ne + 1, i).some(x => MANQUE.has(sansAccents(x.w)))
           || (res[i + 1] && !res[i + 1].ponct && (DE.has(suiv) || res[i + 1].apresD) && !res.slice(ne + 1, i).some(plein));   // seulement si aucun verbe plein entre « ne » et « pas » (« ne fait pas de progrès ») ;
                                                   // « ne vous contentez pas du minimum », « ne manque pas de qualités » : c'est le verbe   // « ne manque pas de qualités » : c'est « manque » qui est nié
-        if (w === 'ni' && res[i + 1] && !res[i + 1].ponct && suiv !== 'de' && !res[i + 1].apresD && (suiv === 'ne' || !plein(res[i + 1]) || (nature(res[i + 1]) && nature(res[i + 1]).n === 'O'))) {
+        if (w === 'ni' && res[i + 1] && !res[i + 1].ponct && suiv !== 'de' && !res[i + 1].apresD && (suiv === 'ne' || !plein(res[i + 1]) || (nature(res[i + 1]) && nature(res[i + 1]).n === 'O') || ['seul', 'seule', 'seuls', 'seules', 'ensemble'].includes(suiv))) {
           const v = res.slice(ne + 1, i).filter(plein);
           if (v.length) { v.forEach(x => marquer(x, '« ne … ni » (le verbe)')); ne = -1;
             // « tu ne lis ni ne relis » : le second verbe aussi
@@ -1132,11 +1132,17 @@ const Moteur = (() => {
   // « J'attends plus d'implication », « il faudra plus de rigueur », « doit être plus attentif », « Soyez plus concentrée »,
   // « doit s'investir davantage », « doit mieux s'organiser », « doit gagner en autonomie », « l'expression est à améliorer ».
   // Le mot visé reçoit attente = true et regleAttente ; il est compté comme un reproche (famille contraire) dans les familles.
-  const MARQUES_ATTENTE = /^(attends|attend|attendons|attendait|attendrait|faut|faudra|faudrait|falloir|doit|dois|devra|devras|devrait|devrais|devriez|devrez|devez|devons|devront|devraient|souhaitable|souhaite|souhaitons|souhaiterais|souhaiterait|necessaire|necessaires|indispensable|conviendrait|convient|conviendra|gagnerait|gagnerais|gagneriez|pourrait|pourrais|pourriez|pourra|pourras|pourrez|serait|seraient|attendu|attendue|attendus|attendues|exige|exigee|requis|requise|bienvenu|bienvenue|bienvenus|bienvenues|appreciable|appreciables|permettrait|permettra|permettraient|aiderait|aidera|utile|utiles|profitable|benefique|encourager|encourage|encourageons|inviter|invite|invitons|conseille|conseiller|conseillons|recommande|recommandons|essayez|essayer|aimerais|aimerait|aimerions|hesite|hesitez|voudrais|voudrait|voudrions|tache|tachez|apprendre|apprends|apprenez|veiller|veillez|veille)$/;
+  const MARQUES_ATTENTE = /^(attends|attend|attendrais|attendrait|attendrions|attendons|attendait|attendrait|faut|faudra|faudrait|falloir|doit|dois|devra|devras|devrait|devrais|devriez|devrez|devez|devons|devront|devraient|souhaitable|souhaite|souhaitons|souhaiterais|souhaiterait|necessaire|necessaires|indispensable|conviendrait|convient|conviendra|gagnerait|gagnerais|gagneriez|pourrait|pourrais|pourriez|pourra|pourras|pourrez|serait|seraient|attendu|attendue|attendus|attendues|exige|exigee|requis|requise|bienvenu|bienvenue|bienvenus|bienvenues|appreciable|appreciables|permettrait|permettra|permettraient|aiderait|aidera|utile|utiles|profitable|benefique|encourager|encourage|encourageons|inviter|invite|invitons|conseille|conseiller|conseillons|recommande|recommandons|essayez|essayer|aimerais|aimerait|aimerions|hesite|hesitez|voudrais|voudrait|voudrions|tache|tachez|apprendre|apprends|apprenez|veiller|veillez|veille)$/;
   const VERBES_AMELIORER = /^(ameliorer|renforcer|consolider|approfondir|travailler|retravailler|revoir|developper|enrichir|affiner|soigner|perfectionner|corriger|accentuer|intensifier|preciser|structurer|accroitre|augmenter|etoffer|fortifier|elargir|diversifier|muscler|densifier|asseoir|stabiliser|construire|acquerir)$/;
   function attentes(res, { plein, nature, sansAccents: sa }) {
     const marquer = (x, regle) => { if (x && !x.nie && !x.ponct) { x.attente = true; x.regleAttente = regle; } };
     const estNom = x => x && plein(x) && (!nature(x) || nature(x).n === 'N');
+    const sujetAvant = (cl, ws, m) => {           // m : dernier indice avant le verbe ; nom précédé d'un déterminant, ou en tête
+      let nom = null;
+      for (let q = m; q >= 0 && !cl[q].ponct && (plein(cl[q]) || ['de', 'du', 'des', 'd', 'en', 'soi', 'la', 'le', 'les', 'l', 'a', 'au', 'aux', 'son', 'sa', 'ses', 'votre', 'vos', 'ton', 'ta', 'tes', 'leur', 'leurs', 'un', 'une', 'cette', 'ce', 'ces'].includes(ws[q])); q--)
+        if (plein(cl[q]) && !/^(neanmoins|cependant|toutefois|mais|donc|pourtant|alors|enfin|bilan|ensemble)$/.test(ws[q]) && (q === 0 || /^(votre|vos|son|sa|ses|ton|ta|tes|leur|leurs|la|le|les|l|une|un|des|cette|ce|ces)$/.test(ws[q - 1] || '') || cl[q].apresL) && ws[q - 1] !== 'sans') nom = cl[q];
+      return nom;
+    };
     const etendre = (cl, x, regle) => {           // « plus de rapidité et de sobriété »
       let k = cl.indexOf(x);
       while (k >= 0 && cl[k + 1] && sa(cl[k + 1].w) === 'et' && cl[k + 2]) {
@@ -1155,21 +1161,29 @@ const Moteur = (() => {
       const c0 = cl[i0] || cl[0], w0 = c0 ? sa(c0.w) : '';
       const imperatif = cl.length && c0 && !c0.ponct && (/^(soyez|sois|soyons|montrez|montrons|faites|travaillez|participez|impliquez|investissez|soignez|concentrez|appliquez|essayez|tachez|cherchez|pensez|veillez)$/.test(w0) || !c0.apresCode && i0 === cl.indexOf(c0) && nature(c0) && nature(c0).n === 'V' && !/(er|ir|re)$/.test(w0) && (/(ez|ons)$/.test(w0) || /e$/.test(w0)) || cl.some(x => /^(soyez|sois)$/.test(sa(x.w))));
       const gerondif = ws.some((w, k) => w === 'en' && ws[k + 1] === 'etant');
-      const contexte = imperatif || gerondif || ws.some(w => MARQUES_ATTENTE.test(w));
+      const contexte = imperatif || gerondif || cl.slice(0, 2).some(x => x.apresQu) || ws.some(w => MARQUES_ATTENTE.test(w));
       for (let k = 0; k < cl.length; k++) {
         const w = ws[k], prec = ws[k - 1] || '', suiv = ws[k + 1] || '';
         if (cl[k].ponct || cl[k].nie) continue;
         // « gagner en autonomie », « progresser en orthographe » (avec un verbe d'attente)
-        if (/^gagn/.test(w) && suiv === 'en' && !(cl[k - 1] && /^(a|as|avez|ont|avons|avait|avaient|aviez|avais|ai)$/.test(cl[k - 1].w))) { marquer(cl.slice(k + 2).find(plein), `« ${cl[k].w} en »`); continue; }
-        if (contexte && /^progress/.test(w) && suiv === 'en' && estNom(cl[k + 2])) { marquer(cl[k + 2], `« ${cl[k].w} en » (attente)`); continue; }
-        if (/^progres$/.test(w) && /^(attendus?|souhaites?|necessaires?|esperes?|indispensables?)$/.test(ws[k + 2] || ws[k + 1] || '')) {
+        if (/^gagn/.test(w) && suiv === 'en' && (contexte || /^gagner/.test(w) || /^gagn(ez|ons)$/.test(w)) && !(cl[k - 1] && /^(a|as|avez|ont|avons|avait|avaient|aviez|avais|ai)$/.test(cl[k - 1].w))) { marquer(cl.slice(k + 2).find(plein), `« ${cl[k].w} en »`); continue; }
+        if (contexte && /^progress/.test(w)) { let e = k + 1; while (cl[e] && /^(encore|davantage|nettement|beaucoup|vraiment)$/.test(ws[e])) e++;
+          if (ws[e] === 'en' && estNom(cl[e + 1])) { marquer(cl[e + 1], `« ${cl[k].w} en » (attente)`); continue; } }
+        if (contexte && /^progres$/.test(w) && ws[k - 1] === 'des' && suiv === 'en' && estNom(cl[k + 2])) { marquer(cl[k + 2], '« faire des progrès en » (attente)'); continue; }
+        if (/^progres$/.test(w) && [ws[k + 1], ws[k + 2]].some(x => /^(attendus?|souhaites?|necessaires?|esperes?|indispensables?)$/.test(x || ''))) {
           const e = ws.indexOf('en', k); if (e > k && estNom(cl[e + 1])) { marquer(cl[e + 1], '« des progrès sont attendus en »'); continue; } }
+        // « l'organisation doit être améliorée », « l'articulation doit progresser »
+        if (/^(ameliore|amelioree|ameliores|amelioreees|amelioreees|renforce|renforcee|renforces|renforcees|consolide|consolidee|consolides|consolidees|approfondi|approfondie|approfondis|approfondies|retravaille|retravaillee|developpe|developpee|soigne|soignee|soignes|soignees|revu|revue|revus|revues|travaille|travaillee|travailles|travaillees)$/.test(w)
+            && ws[k - 1] === 'etre' && /^(doit|doivent|devra|devront|devrait|devraient|meriterait|merite|gagnerait)$/.test(ws[k - 2] || '')) {
+          const nom = sujetAvant(cl, ws, k - 3); if (nom) { marquer(nom, `« doit être ${cl[k].w} »`); continue; } }
+        if (w === 'progresser' && /^(doit|doivent|devra|devront|devrait|devraient)$/.test(prec) && !(cl[k + 1] && plein(cl[k + 1]))) {
+          let e = k + 1; while (cl[e] && /^(encore|davantage|nettement|beaucoup|vraiment)$/.test(ws[e])) e++;
+          if (ws[e] !== 'en') { const nom = sujetAvant(cl, ws, k - 2); if (nom) { marquer(nom, '« doit progresser »'); continue; } } }
         // « l'expression écrite est à améliorer », « des bases à consolider »
         if (w === 'a' && cl[k].w === 'à' && VERBES_AMELIORER.test(suiv)) {
           let m = k - 1;
           while (m >= 0 && /^(est|sont|reste|restent|demeure|demeurent|encore|toujours|tout|aussi|egalement)$/.test(ws[m])) m--;
-          let nom = null;
-          for (let q = m; q >= 0 && !cl[q].ponct && (plein(cl[q]) || ['de', 'du', 'des', 'd', 'en', 'soi'].includes(ws[q])); q--) if (plein(cl[q]) && (estNom(cl[q]) && !(nature(cl[q]) && nature(cl[q]).n === 'V') || /^(votre|vos|son|sa|ses|ton|ta|tes|leur|leurs|la|le|les|l|une|un|des|cette|ce|ces)$/.test(ws[q - 1] || '') || cl[q].apresL)) nom = cl[q];
+          const nom = sujetAvant(cl, ws, m);
           if (nom) marquer(nom, `« à ${cl[k + 1].w} »`);
           continue;
         }
@@ -1186,7 +1200,7 @@ const Moteur = (() => {
         if (cl[k + 1] && (suiv === 'de' || cl[k + 1].apresD)) { const x = cl.slice(cl[k + 1].apresD ? k + 1 : k + 2).find(plein); marquer(x, `« ${cl[k].w} de » (attente)`); etendre(cl, x, `« ${cl[k].w} de » (attente)`); continue; }
         // « se mobiliser davantage au prochain trimestre », « chercher davantage à l'oral » : le verbe d'avant
         const vAvant = cl.slice(0, k).reverse().find(x => plein(x));
-        const finOuPrep = !cl[k + 1] || /^(a|au|aux|en|dans|pour|lors|ce|cette|ces|sans|et|afin|avec|pendant|durant|depuis|des|le|la|les|l|ses|son|sa|vos|votre|tes|ton|ta|leurs?)$/.test(suiv) || /ment$/.test(suiv);
+        const finOuPrep = !cl[k + 1] || cl[k + 1].apresL || /^(a|au|aux|en|dans|pour|lors|ce|cette|ces|sans|et|afin|avec|pendant|durant|avant|apres|des|le|la|les|l|ses|son|sa|vos|votre|tes|ton|ta|leurs?)$/.test(suiv) || /ment$/.test(suiv);
         if (finOuPrep && vAvant && (nature(vAvant) && nature(vAvant).n === 'V' || (imperatif && vAvant === c0)) && cl.indexOf(vAvant) >= k - 3) { marquer(vAvant, `« ${cl[k].w} » après le verbe (attente)`); continue; }
         // « plus attentif », « mieux s'organiser », « plus régulièrement » → mot plein suivant (adverbe en -ment : le verbe d'avant)
         const apres = cl.slice(k + 1).find(x => plein(x) || /ment$/.test(x.w));

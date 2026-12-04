@@ -85,9 +85,9 @@ cd outils && npm install && cd ..       # pdf.js 3.11.174
 node outils/construire.js               # produit bulletins.html
 node outils/paquet.js                   # produit dist/BulletinsAnonymes.zip
 node tests/unitaires.js
-for g in grammaire appreciations pieges style_libre conseils_classe attentes; do python -I tests/generateurs/gen_$g.py tests/genere/$g.json; done   # 30 200 phrases (facultatif)
+for g in grammaire appreciations pieges style_libre conseils_classe attentes oral_ecrit comportement; do python -I tests/generateurs/gen_$g.py tests/genere/$g.json; done   # 30 200 phrases (facultatif)
 node tests/negations.js                 # précision et rappel du repérage des négations
-for g in oral_ecrit comportement; do python -I tests/generateurs-test/test_$g.py tests/genere-test/$g.json; done
+for g in syntheses disciplines; do python -I tests/generateurs-test/test_$g.py tests/genere-test/$g.json; done
 node tests/negations-test.js            # JEU DE TEST (5 000 phrases, négations et attentes) : jamais utilisé pour corriger
 python tests/faux_bulletins.py faux && node tests/parcours.js chrome faux sortie
 ```
