@@ -239,3 +239,25 @@ for (const fInd of jeux) {
   }
   console.log(`${'TOTAL jeu indépendant'.padEnd(48)}${String(J.length).padStart(7)}${pc(T.ok / J.length).padStart(9)}${pc(T.vp / (T.vp + T.fp)).padStart(12)}${pc(T.vp / (T.vp + T.fn)).padStart(9)}`);
 }
+
+// ------------------------------------------------------------------ attentes (« j'attends plus de… », « doit être plus… »)
+// Mesurées sur les jeux qui portent un champ « attendus ».
+{
+  const fsA = require('fs'), pathA = require('path');
+  const dirs = ['genere'].map(d => pathA.join(__dirname, d)).filter(d => fsA.existsSync(d));
+  const pcA = x => (100 * x).toFixed(1).padStart(5) + ' %';
+  let vus = false;
+  for (const d of dirs) for (const f of fsA.readdirSync(d).filter(n => n.endsWith('.json'))) {
+    const J = JSON.parse(fsA.readFileSync(pathA.join(d, f), 'utf8')).filter(x => Array.isArray(x.attendus));
+    if (!J.length) continue;
+    if (!vus) { console.log('\nATTENTES (reproches formulés comme une demande)'); vus = true; }
+    let ok = 0, vp = 0, fp = 0, fn = 0; const rates = [];
+    for (const x of J) {
+      const a = new Set(x.attendus.map(w => w.toLowerCase())), o = new Set(M.jetons(x.phrase).filter(j => j.attente).map(j => j.w));
+      const tp = [...o].filter(w => a.has(w)).length; vp += tp; fp += o.size - tp; fn += a.size - tp;
+      if (o.size === tp && a.size === tp) ok++; else rates.push(`  ${x.phrase}\n      attendu : ${x.attendus.join(', ') || '—'} ; outil : ${[...o].join(', ') || '—'}`);
+    }
+    console.log(f.padEnd(28) + String(J.length).padStart(7) + pcA(ok / J.length).padStart(9) + pcA(vp / (vp + fp || 1)).padStart(12) + pcA(vp / (vp + fn || 1)).padStart(9));
+    if (process.argv.includes('--attentes')) console.log(rates.slice(0, +(process.env.MAX || 12)).join('\n'));
+  }
+}

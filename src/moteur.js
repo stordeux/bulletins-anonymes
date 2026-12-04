@@ -706,10 +706,10 @@ const Moteur = (() => {
       const re = new RegExp(RE_CAT[k].source, 'g');
       let m;
       while ((m = re.exec(n))) {
-        const j = js.find(x => x.debut <= m.index && m.index < x.fin), nie = !!(j && j.nie);
+        const j = js.find(x => x.debut <= m.index && m.index < x.fin), nie = !!(j && j.nie), attente = !!(j && j.attente && !j.nie);
         const jf = js.find(x => x.debut < m.index + m[0].length && m.index + m[0].length <= x.fin) || j;   // racine de plusieurs mots : « en baisse »
-        const compteDans = !nie || mode === 'garde' ? k : mode === 'contraire' ? CATEGORIES[k].contraire : null;
-        res.push({ famille: k, racine: m[0], mot: j ? tn.slice(j.debut, Math.max(j.fin, jf ? jf.fin : 0)) : m[0], nie, regle: j && j.regle || null, debut: m.index, compteDans });
+        const compteDans = attente ? (CATEGORIES[k].contraire || k) : !nie || mode === 'garde' ? k : mode === 'contraire' ? CATEGORIES[k].contraire : null;
+        res.push({ famille: k, racine: m[0], mot: j ? tn.slice(j.debut, Math.max(j.fin, jf ? jf.fin : 0)) : m[0], nie, attente, regle: j && (j.regle || j.regleAttente) || null, debut: m.index, compteDans });
       }
     }
     return res;
@@ -918,11 +918,14 @@ const Moteur = (() => {
   //   « plus » sans « ne » est un comparatif (« plus sérieux »), pas une négation ;
   // - la portée s'arrête à la ponctuation. Le concordancier permet de vérifier chaque cas.
   const ELISIONS = new Set(['l', 's', 'd', 'j', 'm', 'n', 't', 'c', 'qu', 'jusqu', 'lorsqu', 'puisqu', 'quoiqu']);
-  const APRES_NE = new Set(['pas', 'plus', 'jamais', 'guere', 'point', 'rien', 'aucun', 'aucune', 'nullement', 'ni']);
+  const APRES_NE = new Set(['pas', 'plus', 'jamais', 'guere', 'point', 'rien', 'aucun', 'aucune', 'nullement', 'ni', 'personne']);
   const DE = new Set(['de', 'du', 'des']);
   const MANQUE = new Set(['manque', 'manques', 'manquent', 'manquez', 'manquons', 'manquait', 'manquaient', 'manquer', 'manquera', 'manque', 'manquant']);
   // mots que Lexique range aussi parmi les adverbes (« au dépourvu », « bien sûr ») mais qui portent le sens ici
   const TOUJOURS_PLEIN = new Set(['depourvu', 'depourvue', 'depourvus', 'depourvues', 'denue', 'denuee', 'denues', 'denuees', 'sûr', 'sûre', 'sûrs', 'sûres']);
+  // verbes d'état qui laissent passer la négation (« ne se montre pas respectueuse ») ; adjectifs placés avant le nom
+  const COPULES = new Set(['montre', 'montres', 'montrez', 'montrent', 'montrer', 'montre', 'revele', 'revelent', 'avere', 'averent', 'semble', 'semblent', 'parait', 'paraissent', 'reste', 'restent', 'devient', 'deviennent']);
+  const ADJ_AVANT = new Set(['reel', 'reelle', 'reels', 'reelles', 'vrai', 'vraie', 'vrais', 'vraies', 'veritable', 'veritables', 'grand', 'grande', 'grands', 'grandes', 'reelle', 'quelconque', 'total', 'totale', 'franc', 'franche', 'bon', 'bonne', 'meilleur', 'meilleure']);
   const NEGATEURS = new Set(['aucun', 'aucune', 'rien', 'personne', 'nul', 'nulle', 'moindre']);
   const CESSER = new Set(['cesse', 'cesses', 'cessent', 'cessez', 'cessait', 'cessera']);
   const SEULS = new Set(['pas', 'jamais', 'aucun', 'aucune', 'sans', 'peu', 'ni', 'insuffisamment', 'nullement']);
@@ -966,14 +969,18 @@ const Moteur = (() => {
     const brut = [];
     const re = /\[\p{L}+\]|[\p{L}\p{N}][\p{L}\p{N}-]*|[.,;:!?()«»"]/gu;
     let m;
-    while ((m = re.exec(src))) brut.push({ w: m[0], debut: m.index, fin: m.index + m[0].length });
+    while ((m = re.exec(src))) {
+      const h = /^(.+)-(vous|toi|nous|moi|le|la|les|lui|leur|en|y)$/u.exec(m[0]);
+      if (h && !/-t$/.test(h[1])) { brut.push({ w: h[1], debut: m.index, fin: m.index + h[1].length }); brut.push({ w: h[2], debut: m.index + h[1].length + 1, fin: m.index + m[0].length }); }
+      else brut.push({ w: m[0], debut: m.index, fin: m.index + m[0].length });
+    }
     const res = [];
-    let elide = '';                                        // mot élidé juste avant : « manque d'attention », « n'a plus qu'à »
+    let elide = '', apresCode = false;                                        // mot élidé juste avant : « manque d'attention », « n'a plus qu'à »
     for (const j of brut) {
       if (/^[.,;:!?()«»"]$/.test(j.w)) { res.push({ ...j, ponct: true }); elide = ''; continue; }
       if (src[j.fin] === "'" && ELISIONS.has(j.w)) { if (j.w === 'n') res.push({ ...j, w: 'ne', elision: true }); elide = j.w; continue; }
-      if (/^\[|\d/.test(j.w)) continue;                    // [NOM], codes E1/P3, nombres
-      res.push(elide === 'd' ? { ...j, apresD: true } : elide === 'qu' ? { ...j, apresQu: true } : j); elide = '';
+      if (/^\[|\d/.test(j.w)) { apresCode = true; continue; }   // [NOM], codes E1/P3, nombres
+      res.push({ ...j, ...(elide === 'd' ? { apresD: true } : elide === 'qu' ? { apresQu: true } : elide === 'l' ? { apresL: true } : {}), ...(apresCode ? { apresCode: true } : {}) }); elide = ''; apresCode = false;
     }
     // négations : chaque mot nié reçoit « regle », la règle appliquée (affichée dans « d'où ça vient ? »)
     const nature = j => lexique(j.w);
@@ -981,7 +988,7 @@ const Moteur = (() => {
     const pronom = j => PRONOMS.has(sansAccents(j.w)) || !!(nature(j) && nature(j).m.includes('p'));
     const adverbe = j => !!(nature(j) && nature(j).m.includes('d'));
     const auxiliaire = j => !!(nature(j) && nature(j).n === 'X');
-    const plein = j => !j.ponct && (TOUJOURS_PLEIN.has(sansAccents(j.w)) || TOUJOURS_PLEIN.has(j.w) || !OUTILS.has(j.w) && !NEGATEURS.has(sansAccents(j.w)) && !SAUTES.has(sansAccents(j.w)) && !pronom(j) && !modal(j) && !adverbe(j) && !auxiliaire(j));
+    const plein = j => !j.ponct && !j.saute && !COPULES.has(sansAccents(j.w)) && !/-(t-)?(il|elle|on|ils|elles)$/.test(j.w) && (TOUJOURS_PLEIN.has(sansAccents(j.w)) || TOUJOURS_PLEIN.has(j.w) || !OUTILS.has(j.w) && !NEGATEURS.has(sansAccents(j.w)) && !SAUTES.has(sansAccents(j.w)) && !pronom(j) && !modal(j) && !adverbe(j) && !auxiliaire(j));
     const secours = j => !j.ponct && (modal(j) || (adverbe(j) && !INTENSIFS.has(sansAccents(j.w))));
     const sautes = l => { const s = l.filter(x => !x.ponct && (modal(x) || PRONOMS.has(sansAccents(x.w)))).map(x => x.w); return s.length ? ` ; sautés : ${s.join(', ')}` : ''; };
     const marquer = (x, regle) => { x.nie = true; x.regle = regle; };
@@ -998,19 +1005,32 @@ const Moteur = (() => {
     const nier = (i, regle) => {
       let sec = null;
       for (let k = i; k < res.length && !res[k].ponct; k++) {
-        if (plein(res[k])) { marquer(res[k], regle + sautes(res.slice(i, k))); return true; }
+        if (plein(res[k])) {
+          const x = ADJ_AVANT.has(sansAccents(res[k].w)) && res[k + 1] && plein(res[k + 1]) ? res[k + 1] : res[k];
+          marquer(x, regle + sautes(res.slice(i, k))); return true; }
         if (!sec && secours(res[k])) sec = res[k];
       }
       if (sec) marquer(sec, regle.replace(/ \(premier mot plein après[^)]*\)/, '') + ' (aucun mot plein après : adverbe ou verbe sauté gardé)');
       return !!sec;
     };
-    let ne = -1;
+    for (let i = 0; i < res.length; i++) {             // « pas une fois », « quelque peu », « plus que jamais », « peu après »
+      const a = res[i].w, b = res[i + 1] && res[i + 1].w, c = res[i + 2] && res[i + 2].w;
+      if (a === 'pas' && b === 'une' && c === 'fois') { res[i + 1].saute = res[i + 2].saute = true; }
+      if (a === 'quelque' && b === 'peu') res[i + 1].locution = true;
+      if (a === 'que' && b === 'jamais') res[i + 1].locution = true;
+      if (a === 'peu' && ['après', 'avant'].includes(b)) res[i].locution = true;
+    }
+    let ne = -1, debutClause = 0;
     for (let i = 0; i < res.length; i++) {
       const j = res[i], w = sansAccents(j.w), suiv = res[i + 1] ? sansAccents(res[i + 1].w) : '';
-      if (j.ponct) { ne = -1; continue; }
+      if (j.ponct) { ne = -1; debutClause = i + 1; continue; }
+      if (j.locution) continue;
       if (w === 'ne') {
         // sujet négatif : « Rien n'est perdu », « Personne ne peut travailler à ta place »
         const prec = res[i - 1] ? sansAccents(res[i - 1].w) : '';
+        if (res[debutClause] && sansAccents(res[debutClause].w) === 'ni') {
+          res.slice(debutClause, i).forEach(x => { if (x.nie) { x.nie = false; x.regle = undefined; } }); res.slice(debutClause, i).forEach(x => { x.niVu = true; });
+          nier(i + 1, '« ni … ni … ne » (sujets négatifs)'); ne = -1; continue; }
         const aucunAvant = res.slice(Math.max(0, i - 6), i).findIndex(x => ['aucun', 'aucune', 'nul', 'nulle'].includes(sansAccents(x.w)));
         const ka = Math.max(0, i - 6) + aucunAvant, avantA = res[ka - 1];
         if (aucunAvant >= 0 && !res.slice(ka, i).some(x => x.ponct) && (!avantA || avantA.ponct || ['et', 'mais', 'toujours', 'encore'].includes(sansAccents(avantA.w)) || /^e\d/.test(avantA.w))) { res.slice(ka + 1, i).forEach(x => { if (x.nie) { x.nie = false; x.regle = undefined; } }); nier(i + 1, '« aucun … ne » (sujet négatif)'); ne = -1; continue; }
@@ -1024,7 +1044,7 @@ const Moteur = (() => {
       if (w === 'peu' && res[i - 1] && ['à', 'a'].includes(res[i - 1].w) && suiv === 'pres') { i++; continue; }
       if (w === 'peu' && res[i - 1] && ['depuis', 'avant', 'sous', 'pour'].includes(res[i - 1].w)) continue;
       if (w === 'jamais' && res[i - 1] && res[i - 1].w === 'si') continue;
-      if (w === 'pas' && ne < 0 && res[i - 1] && ['le', 'les', 'un', 'des', 'du', 'au', 'aux', 'ce', 'ces', 'premier', 'premiers', 'premiers'].includes(res[i - 1].w)) continue;
+      if (w === 'pas' && ne < 0 && res[i - 1] && ['le', 'les', 'un', 'des', 'du', 'au', 'aux', 'ce', 'ces', 'premier', 'premiers', 'faux', 'petits', 'grands', 'bons', 'mauvais'].includes(res[i - 1].w)) continue;
       if (ne >= 0 && (j.apresQu || w === 'que')) ne = -1;
       if (ne >= 0 && CESSER.has(w) && !APRES_NE.has(suiv)) { marquer(j, '« ne cesser » sans « pas »'); ne = -1; continue; }
       if (w === 'non' && suiv === 'seulement') continue;
@@ -1034,6 +1054,11 @@ const Moteur = (() => {
       if (w === 'rien' && suiv === 'a' && ne < 0) { nier(i + 2, '« rien à »'); continue; }
       if (w === 'pas' && suiv === 'mal' && ne < 0) { i++; continue; }                               // « pas mal » : positif
       if (ne >= 0 && APRES_NE.has(w)) {
+        const entreQ = res.slice(ne + 1, i);
+        if ((suiv === 'que' || (res[i + 1] && res[i + 1].apresQu)) && entreQ.some(x => /^dout/.test(sansAccents(x.w)))) { entreQ.filter(x => /^dout/.test(sansAccents(x.w))).forEach(x => marquer(x, '« ne douter pas que »')); ne = -1; continue; }
+        if ((suiv === 'que' || (res[i + 1] && res[i + 1].apresQu)) && entreQ.some(x => /^(faut|faudr|veu|voudr)/.test(sansAccents(x.w)))) {
+          const v = res.find((x, n) => n > i && plein(x) && nature(x) && nature(x).n === 'V') || res.find((x, n) => n > i && plein(x));
+          if (v && !res.slice(i, res.indexOf(v)).some(x => x.ponct)) marquer(v, '« il ne faut pas que » (verbe de la subordonnée)'); ne = -1; continue; }
         if (w === 'pas' && ['seulement', 'que', 'uniquement'].includes(suiv)) { ne = -1; continue; }
         if (res[i + 1] && res[i + 1].apresQu) { ne = -1; continue; }                     // « n'a plus qu'à confirmer » : restriction
         if (res.slice(ne + 1, i).some(x => sansAccents(x.w) === 'agit')) { ne = -1; continue; }   // « il ne s'agit pas de… »
@@ -1041,16 +1066,16 @@ const Moteur = (() => {
         // la négation porte sur le nom qui suit, pas sur le verbe
         let kd = i + 1;                                   // « pas encore assez de questions »
         while (res[kd] && !res[kd].ponct && (INTENSIFS.has(sansAccents(res[kd].w)) || res[kd].w === 'beaucoup') && kd - i <= 3) kd++;
-        if (['pas', 'plus', 'jamais'].includes(w) && !res.slice(ne + 1, i).some(x => ['est', 'sont', 'es', 'etait', 'sera'].includes(sansAccents(x.w))) && res[kd] && res[kd + 1] && plein(res[kd]) && !MANQUE.has(sansAccents(res[kd].w)) && nature(res[kd]) && nature(res[kd]).n === 'V' && !res.slice(ne + 1, i).some(plein) && (res[kd + 1].w === 'de' || res[kd + 1].apresD)) kd++;   // « n'a pas fourni d'efforts »
+        if (['pas', 'plus', 'jamais', 'guere', 'point'].includes(w) && !res.slice(ne + 1, i).some(x => ['est', 'sont', 'es', 'etait', 'sera'].includes(sansAccents(x.w))) && res[kd] && res[kd + 1] && plein(res[kd]) && !MANQUE.has(sansAccents(res[kd].w)) && nature(res[kd]) && nature(res[kd]).n === 'V' && !res.slice(ne + 1, i).some(plein) && (res[kd + 1].w === 'de' || res[kd + 1].apresD)) kd++;   // « n'a pas fourni d'efforts »
         // le mot après « de » doit être un nom : pas un infinitif (« n'oubliez pas de réviser »), pas un déterminant
         // (« ne doute pas de ses capacités ») ; sinon c'est le verbe qui est nié
         const apresDe = res[kd] && (res[kd].apresD ? res[kd] : res[kd + 1]);
-        const nomApresDe = apresDe && !apresDe.ponct && plein(apresDe) && !(nature(apresDe) && nature(apresDe).n === 'V' && /(er|ir|re)$/.test(apresDe.w));
+        const nomApresDe = apresDe && !apresDe.ponct && plein(apresDe) && apresDe.w !== 'vue' && !(nature(apresDe) && nature(apresDe).n === 'V' && /(er|ir|re)$/.test(apresDe.w));
         const deNeg = res[kd] && !res[kd].ponct && (res[kd].w === 'de' || res[kd].apresD) && !MANQUE.has(sansAccents(res[kd].w)) && nomApresDe;
         const deSuit = deNeg && !res.slice(ne + 1, i).some(x => MANQUE.has(sansAccents(x.w)))
           || (res[i + 1] && !res[i + 1].ponct && (DE.has(suiv) || res[i + 1].apresD) && !res.slice(ne + 1, i).some(plein));   // seulement si aucun verbe plein entre « ne » et « pas » (« ne fait pas de progrès ») ;
                                                   // « ne vous contentez pas du minimum », « ne manque pas de qualités » : c'est le verbe   // « ne manque pas de qualités » : c'est « manque » qui est nié
-        if (w === 'ni' && res[i + 1] && !res[i + 1].ponct && (suiv === 'ne' || !plein(res[i + 1]) || (nature(res[i + 1]) && nature(res[i + 1]).n === 'O'))) {
+        if (w === 'ni' && res[i + 1] && !res[i + 1].ponct && suiv !== 'de' && !res[i + 1].apresD && (suiv === 'ne' || !plein(res[i + 1]) || (nature(res[i + 1]) && nature(res[i + 1]).n === 'O'))) {
           const v = res.slice(ne + 1, i).filter(plein);
           if (v.length) { v.forEach(x => marquer(x, '« ne … ni » (le verbe)')); ne = -1;
             // « tu ne lis ni ne relis » : le second verbe aussi
@@ -1085,8 +1110,9 @@ const Moteur = (() => {
         let k = i - 1;
         while (k >= 0 && !res[k].ponct && (INTENSIFS.has(sansAccents(res[k].w)) || res[k].w === 'bien')) k--;
         const v = res[k];
-        const prep = ['a', 'en', 'au', 'aux', 'dans', 'pendant', 'pour'].includes(suiv);
-        if (v && !v.ponct && plein(v) && (prep || (nature(v) ? nature(v).n === 'V' : true))) { marquer(v, '« peu » après le verbe'); continue; }
+        const prep = ['a', 'en', 'au', 'aux', 'dans', 'pendant', 'pour', 'sur', 'avec', 'lors', 'chez', 'depuis'].includes(suiv);
+        const apresSujet = v && (!res[k - 1] || res[k - 1].ponct || ['il', 'elle', 'on', 'tu', 'je', 'nous', 'vous', 'ils', 'elles'].includes(res[k - 1].w));
+        if (v && !v.ponct && plein(v) && (prep || apresSujet || (nature(v) ? nature(v).n === 'V' : true))) { marquer(v, '« peu » après le verbe'); continue; }
       }
       if (j.niVu) continue;
       if (w === 'sans') {                                 // « sans demander d'aide », « sans prendre de notes » : le nom
@@ -1098,7 +1124,78 @@ const Moteur = (() => {
       }
       if (SEULS.has(w) && !(w === 'pas' && ['seulement', 'que', 'uniquement'].includes(suiv))) nier(i + 1, `« ${j.w} »`);
     }
+    attentes(res, { plein, nature, sansAccents });
     return res.filter(j => !j.ponct && !j.elision);
+  }
+
+  // ---------------------------------------------------------------- attentes (reproches formulés comme une demande)
+  // « J'attends plus d'implication », « il faudra plus de rigueur », « doit être plus attentif », « Soyez plus concentrée »,
+  // « doit s'investir davantage », « doit mieux s'organiser », « doit gagner en autonomie », « l'expression est à améliorer ».
+  // Le mot visé reçoit attente = true et regleAttente ; il est compté comme un reproche (famille contraire) dans les familles.
+  const MARQUES_ATTENTE = /^(attends|attend|attendons|attendait|attendrait|faut|faudra|faudrait|falloir|doit|dois|devra|devras|devrait|devrais|devriez|devrez|devez|devons|devront|devraient|souhaitable|souhaite|souhaitons|souhaiterais|souhaiterait|necessaire|necessaires|indispensable|conviendrait|convient|conviendra|gagnerait|gagnerais|gagneriez|pourrait|pourrais|pourriez|pourra|pourras|pourrez|serait|seraient|attendu|attendue|attendus|attendues|exige|exigee|requis|requise|bienvenu|bienvenue|bienvenus|bienvenues|appreciable|appreciables|permettrait|permettra|permettraient|aiderait|aidera|utile|utiles|profitable|benefique|encourager|encourage|encourageons|inviter|invite|invitons|conseille|conseiller|conseillons|recommande|recommandons|essayez|essayer|aimerais|aimerait|aimerions|hesite|hesitez|voudrais|voudrait|voudrions|tache|tachez|apprendre|apprends|apprenez|veiller|veillez|veille)$/;
+  const VERBES_AMELIORER = /^(ameliorer|renforcer|consolider|approfondir|travailler|retravailler|revoir|developper|enrichir|affiner|soigner|perfectionner|corriger|accentuer|intensifier|preciser|structurer|accroitre|augmenter|etoffer|fortifier|elargir|diversifier|muscler|densifier|asseoir|stabiliser|construire|acquerir)$/;
+  function attentes(res, { plein, nature, sansAccents: sa }) {
+    const marquer = (x, regle) => { if (x && !x.nie && !x.ponct) { x.attente = true; x.regleAttente = regle; } };
+    const estNom = x => x && plein(x) && (!nature(x) || nature(x).n === 'N');
+    const etendre = (cl, x, regle) => {           // « plus de rapidité et de sobriété »
+      let k = cl.indexOf(x);
+      while (k >= 0 && cl[k + 1] && sa(cl[k + 1].w) === 'et' && cl[k + 2]) {
+        const d = ['de', 'du', 'des'].includes(sa(cl[k + 2].w)) ? k + 3 : cl[k + 2].apresD ? k + 2 : -1;
+        if (d < 0 || !cl[d] || !plein(cl[d])) break;
+        marquer(cl[d], regle + ' (coordonné par « et »)'); k = d;
+      }
+    };
+    // découpe en propositions
+    const clauses = []; let c = [];
+    for (const j of res) { if (j.ponct && /[.;:!?(),]/.test(j.w)) { if (c.length) clauses.push(c); c = []; } else c.push(j); }
+    if (c.length) clauses.push(c);
+    for (const cl of clauses) {
+      const ws = cl.map(x => x.ponct ? x.w : sa(x.w));
+      const i0 = cl.findIndex(x => !/^(mais|toutefois|cependant|neanmoins|donc|alors|et|puis|enfin|pourtant|revanche|en|desormais|maintenant|surtout|aussi)$/.test(sa(x.w)));
+      const c0 = cl[i0] || cl[0], w0 = c0 ? sa(c0.w) : '';
+      const imperatif = cl.length && c0 && !c0.ponct && (/^(soyez|sois|soyons|montrez|montrons|faites|travaillez|participez|impliquez|investissez|soignez|concentrez|appliquez|essayez|tachez|cherchez|pensez|veillez)$/.test(w0) || !c0.apresCode && i0 === cl.indexOf(c0) && nature(c0) && nature(c0).n === 'V' && !/(er|ir|re)$/.test(w0) && (/(ez|ons)$/.test(w0) || /e$/.test(w0)) || cl.some(x => /^(soyez|sois)$/.test(sa(x.w))));
+      const gerondif = ws.some((w, k) => w === 'en' && ws[k + 1] === 'etant');
+      const contexte = imperatif || gerondif || ws.some(w => MARQUES_ATTENTE.test(w));
+      for (let k = 0; k < cl.length; k++) {
+        const w = ws[k], prec = ws[k - 1] || '', suiv = ws[k + 1] || '';
+        if (cl[k].ponct || cl[k].nie) continue;
+        // « gagner en autonomie », « progresser en orthographe » (avec un verbe d'attente)
+        if (/^gagn/.test(w) && suiv === 'en' && !(cl[k - 1] && /^(a|as|avez|ont|avons|avait|avaient|aviez|avais|ai)$/.test(cl[k - 1].w))) { marquer(cl.slice(k + 2).find(plein), `« ${cl[k].w} en »`); continue; }
+        if (contexte && /^progress/.test(w) && suiv === 'en' && estNom(cl[k + 2])) { marquer(cl[k + 2], `« ${cl[k].w} en » (attente)`); continue; }
+        if (/^progres$/.test(w) && /^(attendus?|souhaites?|necessaires?|esperes?|indispensables?)$/.test(ws[k + 2] || ws[k + 1] || '')) {
+          const e = ws.indexOf('en', k); if (e > k && estNom(cl[e + 1])) { marquer(cl[e + 1], '« des progrès sont attendus en »'); continue; } }
+        // « l'expression écrite est à améliorer », « des bases à consolider »
+        if (w === 'a' && cl[k].w === 'à' && VERBES_AMELIORER.test(suiv)) {
+          let m = k - 1;
+          while (m >= 0 && /^(est|sont|reste|restent|demeure|demeurent|encore|toujours|tout|aussi|egalement)$/.test(ws[m])) m--;
+          let nom = null;
+          for (let q = m; q >= 0 && !cl[q].ponct && (plein(cl[q]) || ['de', 'du', 'des', 'd', 'en', 'soi'].includes(ws[q])); q--) if (plein(cl[q]) && (estNom(cl[q]) && !(nature(cl[q]) && nature(cl[q]).n === 'V') || /^(votre|vos|son|sa|ses|ton|ta|tes|leur|leurs|la|le|les|l|une|un|des|cette|ce|ces)$/.test(ws[q - 1] || '') || cl[q].apresL)) nom = cl[q];
+          if (nom) marquer(nom, `« à ${cl[k + 1].w} »`);
+          continue;
+        }
+        const enTete = cl.slice(0, k).every(x => ['encore', 'un', 'peu', 'bien', 'beaucoup', 'nettement', 'toujours'].includes(sa(x.w)));
+        if (!contexte && !(enTete && (w === 'plus' || w === 'davantage') && cl[k + 1] && (suiv === 'de' || cl[k + 1].apresD))) continue;
+        if (w !== 'plus' && w !== 'davantage' && w !== 'mieux') continue;
+        // exclusions : « de plus en plus », « plus que », « le plus », « en plus », « non plus », « ne … plus », « plus tard »
+        if (w === 'plus' && (prec === 'de' && suiv === 'en' || prec === 'en' && ws[k - 2] === 'plus' || ['le', 'la', 'les', 'en', 'non', 'au', 'du'].includes(prec)
+          || ['que', 'qu', 'tard', 'tot', 'loin', 'haut', 'jamais'].includes(suiv) || cl[k].apresQu || (cl[k + 1] && cl[k + 1].apresQu))) continue;
+        const iNe = cl.slice(0, k).map(x => x.w === 'ne').lastIndexOf(true);
+        if (w === 'plus' && iNe >= 0 && !cl.slice(iNe + 1, k).some(x => /^(pas|jamais|rien|point|guere|personne)$/.test(sa(x.w)))) continue;
+        if (['que', 'qu', 'depuis'].includes(suiv) || (cl[k + 1] && cl[k + 1].apresQu)) continue;
+        // « plus de N », « davantage d'N »
+        if (cl[k + 1] && (suiv === 'de' || cl[k + 1].apresD)) { const x = cl.slice(cl[k + 1].apresD ? k + 1 : k + 2).find(plein); marquer(x, `« ${cl[k].w} de » (attente)`); etendre(cl, x, `« ${cl[k].w} de » (attente)`); continue; }
+        // « se mobiliser davantage au prochain trimestre », « chercher davantage à l'oral » : le verbe d'avant
+        const vAvant = cl.slice(0, k).reverse().find(x => plein(x));
+        const finOuPrep = !cl[k + 1] || /^(a|au|aux|en|dans|pour|lors|ce|cette|ces|sans|et|afin|avec|pendant|durant|depuis|des|le|la|les|l|ses|son|sa|vos|votre|tes|ton|ta|leurs?)$/.test(suiv) || /ment$/.test(suiv);
+        if (finOuPrep && vAvant && (nature(vAvant) && nature(vAvant).n === 'V' || (imperatif && vAvant === c0)) && cl.indexOf(vAvant) >= k - 3) { marquer(vAvant, `« ${cl[k].w} » après le verbe (attente)`); continue; }
+        // « plus attentif », « mieux s'organiser », « plus régulièrement » → mot plein suivant (adverbe en -ment : le verbe d'avant)
+        const apres = cl.slice(k + 1).find(x => plein(x) || /ment$/.test(x.w));
+        if (apres && !/ment$/.test(apres.w) && cl.indexOf(apres) - k <= 3) { marquer(apres, `« ${cl[k].w} » (attente)`); continue; }
+        // « s'investir davantage », « participer plus », « apprendre plus régulièrement » → verbe d'avant
+        const avant = cl.slice(0, k).reverse().find(x => plein(x));
+        if (avant && nature(avant) && nature(avant).n === 'V') marquer(avant, `« ${cl[k].w} » après le verbe (attente)`);
+      }
+    }
   }
   const motsDe = texte => jetons(texte).map(j => j.w);
   // Probabilité qu'une loi du khi-deux à 1 degré de liberté dépasse x (p du test).
@@ -1262,6 +1359,7 @@ const Moteur = (() => {
           if (x.famille !== cible.cle && x.compteDans !== cible.cle) continue;
           const lecture = [`racine « ${x.racine} » de la famille « ${titre(x.famille)} »`];
           if (x.nie) lecture.push(`sous une négation (${x.regle})`);
+          if (x.attente) lecture.push(`attente, comptée comme un reproche (${x.regle})`);
           lecture.push(x.compteDans ? `compté dans « ${titre(x.compteDans)} »` : 'non compté');
           trouves.push({ debut: x.debut, fin: x.debut + x.mot.length, nie: x.nie, lecture: lecture.join(' ; ') });
         }
@@ -1277,7 +1375,7 @@ const Moteur = (() => {
           const g = groupes && groupes.get(j.w);
           const lecture = [];
           if (cible.type === 'specificite') lecture.push(g && g.formes.length > 1 ? `forme « ${j.w} » du groupe ${g.formes.join(', ')} — ${g.sources[j.w]}` : `forme « ${j.w} »${g ? ' — ' + g.sources[j.w] : ''}`);
-          lecture.push(j.nie ? `sous une négation : ${j.regle}` : 'pas de négation repérée');
+          lecture.push(j.nie ? `sous une négation : ${j.regle}` : j.attente ? `attente, comptée comme un reproche : ${j.regleAttente}` : "pas de négation ni d'attente repérée");
           const fam = motsDesFamilles(t).filter(x => x.debut >= j.debut && x.debut < j.fin);
           for (const x of fam) lecture.push(`famille : racine « ${x.racine} » (${titre(x.famille)}) → ${x.compteDans ? 'compté dans « ' + titre(x.compteDans) + ' »' : 'non compté'}`);
           if (!fam.length) lecture.push('dans aucune famille de mots');
