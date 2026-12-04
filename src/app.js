@@ -501,6 +501,7 @@
       ['demi_journees_absence, non_justifiees, retards', 'vie scolaire, si imprimée'], ['mention', 'félicitations, compliments, encouragements, avertissement…'],
       ['orientation', 'vœux et avis d\'orientation'], ['avis_conseil', 'avis de l\'équipe pédagogique / appréciation globale'], ['avis_cite_prenom', '1 si le prénom figurait dans l\'avis'],
     ].map(([a, b]) => col(a, esc(b))).join('')}</table>
+<h3>lectures.csv — une ligne par phrase d'appréciation</h3><table>${[['eleve, genre_eleve, classe, annee, periode, matiere, profs', 'comme dans notes.csv'], ['num_phrase, phrase', 'numéro et texte de la phrase (pseudonymisée)'], ['mots_nies', "mots que l'outil lit sous une négation (« n'est pas attentif » → attentif)"], ['mots_attendus', "mots que l'outil lit comme une attente, donc un reproche (« doit être plus attentif » → attentif)"]].map(([a, b]) => col(a, esc(b))).join('')}</table>
 <h3>competences.csv — une ligne par compétence évaluée</h3><table>${[['competence', 'libellé de la compétence'], ['position', 'niveau de 1 à 4 (moyenne si plusieurs évaluations)']].map(([a, b]) => col(a, esc(b))).join('')}</table>
 <h3>donnees.json</h3><p>Toutes les données pseudonymisées, structurées par bulletin (pour un traitement informatique).</p>`;
   }
@@ -521,6 +522,7 @@
       { nom: 'notes.csv', texte: M.versCsv(M.tableauNotes(bs)) },
       { nom: 'eleves.csv', texte: M.versCsv(M.tableauEleves(bs)) },
       { nom: 'competences.csv', texte: M.versCsv(M.tableauCompetences(bs)) },
+      { nom: 'lectures.csv', texte: M.versCsv(M.tableauLectures(M.tableauNotes(bs))) },
       { nom: 'donnees.json', texte: JSON.stringify({ produit_le: date, outil: 'Bulletins anonymes (sans IA)', bulletins: bs }, null, 1) },
       { nom: 'rapport.html', texte: rapport },
       { nom: 'dictionnaire.html', texte: pageAutonome('Dictionnaire des données', dictionnaire()) },

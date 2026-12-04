@@ -78,6 +78,7 @@ Windows 10 et Mac (Safari) n'ont pas encore été testés.
 | `src/lexique.js` | extrait de Lexique 3.83 (CC BY-SA 4.0) : nature, forme de base ; produit par `python3 -I outils/lexique.py Lexique383.tsv` (source : http://www.lexique.org/databases/Lexique383/Lexique383.tsv, sha256 637ba37a767a66679c48371d673ece50cbf541b49a4e40e598963d4f3fbce52b) |
 | `outils/` | `construire.js` (page unique), `paquet.js` (archive), `verifier-noms.js` (contrôle avant push) |
 | `installeur/` | `installer.cmd`, `desinstaller.cmd`, licences des tiers |
+| `relecteur/` | facultatif : un modèle de langue (CamemBERT ré-entraîné) relit hors ligne la lecture des négations et des attentes (`lectures.csv` de l'export) et liste les désaccords ; voir `relecteur/LISEZMOI.md` |
 | `tests/` | `unitaires.js`, `tester.js`, `navigateur.js`, `faux_bulletins.py`, `parcours.js`, `negations.js` (banc d'essai des négations : ~8 000 phrases par gabarits et 768 phrases écrites indépendamment, `negations-independantes*.json`, et 30 200 phrases de `generateurs/`) |
 
 ```

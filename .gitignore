@@ -9,3 +9,5 @@ dist/
 tests/genere/
 tests/genere-test/
 __pycache__/
+relecteur/venv/
+relecteur/modele/
