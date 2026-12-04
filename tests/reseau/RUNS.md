@@ -47,3 +47,15 @@ Relecteur = CamemBERT ré-entraîné sur toutes les phrases étiquetées, y comp
 Sur ce 2e jeu, le relecteur fait moins bien que les règles : l'avantage mesuré sur le 1er jeu ne se généralise pas.
 La compression coûte environ 1,5 point sur les attentes. Dans le navigateur, lectures identiques au relecteur Python
 pour 854 phrases réelles sur 869 (98,3 %).
+
+## Combinaison règles + modèle (relecteur/combiner.py), 3e jeu de test (test_trimestres.py, test_exigeant.py : 5 000 phrases)
+
+Mot par mot : un mot que les règles lisent comme attendu (nié) le reste sauf si le modèle est très sûr du contraire
+(logit < −4, resp. −6) ; un mot que les règles ne lisent pas le devient si le modèle est assez sûr (logit > 0, resp. > 4).
+Seuils choisis sur le 2e jeu (devenu jeu de réglage), puis figés ; 3e jeu mesuré une seule fois.
+
+| Lecture | Négations : justes | Attentes : justes | Attentes : précision | Attentes : rappel |
+|---|---|---|---|---|
+| Règles seules (appli 1.5.1) | 97,9 % | 92,0 % | 93,8 % | 80,4 % |
+| Modèle seul (compressé, navigateur) | 99,7 % | 94,2 % | 98,7 % | 83,9 % |
+| **Combinaison** | 99,1 % | **96,8 %** | 96,0 % | **93,8 %** |

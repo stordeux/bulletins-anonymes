@@ -40,18 +40,32 @@ async function lire(phrases, avancer) {
     const out = await session.run({ input_ids: new ort.Tensor('int64', ids, [paquet.length, L]), attention_mask: new ort.Tensor('int64', masque, [paquet.length, L]) });
     const z = out.logits.data;
     paquet.forEach((x, b) => {
-      const nies = [], att = [], vus = new Set();
+      const nies = [], att = [], vus = new Set(), zn = [], za = [];
       x.e.motDe.forEach((k, t) => {
         if (k < 0 || vus.has(k)) return; vus.add(k);
-        const zn = z[(b * L + t) * 2], za = z[(b * L + t) * 2 + 1];
-        if (zn > 0) nies.push(x.w[k]); else if (za > 0) att.push(x.w[k]);
+        zn[k] = z[(b * L + t) * 2]; za[k] = z[(b * L + t) * 2 + 1];
+        if (zn[k] > 0) nies.push(x.w[k]); else if (za[k] > 0) att.push(x.w[k]);
       });
-      res.push({ nies, att });
+      res.push({ nies, att, mots: x.w, zn, za });
     });
     avancer(Math.min(i + LOT, phrases.length));
     await new Promise(r => setTimeout(r, 0));
   }
   return res;
+}
+
+// Lecture combinée règles + modèle (seuils réglés sur un jeu de réglage, relecteur/combinaison.json) : un mot que les
+// règles lisent comme nié (attendu) le reste sauf si le modèle est très sûr du contraire ; un mot que les règles ne
+// lisent pas l'est si le modèle est assez sûr.
+const COMBINAISON = { n_oui: -6, n_non: 4, a_oui: -4, a_non: 0 };
+function combiner(r, regles) {
+  const S = COMBINAISON, nies = [], att = [];
+  r.mots.forEach((m, k) => {
+    const w = m.toLowerCase(), zn = r.zn[k] ?? -99, za = r.za[k] ?? -99;
+    if (regles.nies.has(w) ? zn > S.n_oui : zn > S.n_non) nies.push(m);
+    else if (regles.att.has(w) ? za > S.a_oui : za > S.a_non) att.push(m);
+  });
+  return { nies, att };
 }
 
 // ---------------------------------------------------------------- archive de l'appli (zip « stocké », sans compression)
@@ -122,8 +136,9 @@ async function traiter(fichier) {
 }
 
 function afficher(lignes, R, fam) {
-  const lecR = R.map(r => ({ nies: new Set(r.nies.map(w => w.toLowerCase())), att: new Set(r.att.map(w => w.toLowerCase())) }));
   const lecA = lignes.map(l => ({ nies: ens(l.mots_nies), att: ens(l.mots_attendus) }));
+  R = R.map((r, i) => combiner(r, lecA[i]));
+  const lecR = R.map(r => ({ nies: new Set(r.nies.map(w => w.toLowerCase())), att: new Set(r.att.map(w => w.toLowerCase())) }));
   const egal = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
   const desac = [], st = { F: [0, 0], G: [0, 0], '?': [0, 0] };
   lignes.forEach((l, i) => {
@@ -163,4 +178,4 @@ const d = $('#depot');
 d.ondragover = e => { e.preventDefault(); d.classList.add('survol'); };
 d.ondragleave = () => d.classList.remove('survol');
 d.ondrop = e => { e.preventDefault(); d.classList.remove('survol'); e.dataTransfer.files[0] && traiter(e.dataTransfer.files[0]); };
-window.relecteurTest = { mots, lire, lireZip, lireCsv, pret: () => chargementModele };
+window.relecteurTest = { mots, lire, combiner, lireZip, lireCsv, pret: () => chargementModele };

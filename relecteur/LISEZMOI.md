@@ -15,7 +15,11 @@ Mesures sur des phrases fictives jamais vues (phrases justes ; détail dans `tes
 | 2e jeu de test : relecteur (entraîné sur toutes les phrases, y compris le 1er jeu) | 99,7 % | 94,1 % |
 | 2e jeu de test : relecteur compressé, dans le navigateur | 99,6 % | 92,5 % |
 
-Le relecteur n'est donc **pas meilleur que les règles en général** : il l'est sur certains styles et pas sur d'autres.
+| 3e jeu de test (trimestres, lycée exigeant) : règles de l'appli | 97,9 % | 92,0 % |
+| 3e jeu de test : modèle seul (compressé) | 99,7 % | 94,2 % |
+| **3e jeu de test : lecture combinée (règles + modèle), celle du relecteur du navigateur** | 99,1 % | **96,8 %** |
+
+Le modèle seul n'est donc **pas meilleur que les règles en général** : il l'est sur certains styles et pas sur d'autres.
 Il sert à repérer les phrases où les deux lectures divergent, pour qu'une personne tranche.
 
 ## Relecteur dans le navigateur (essai)

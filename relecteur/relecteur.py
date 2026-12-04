@@ -101,6 +101,19 @@ def main():
     lignes, fam = lire_lectures(source)
     print(f'{len(lignes)} phrases à relire')
     R = relire(lignes, dossier)
+    # Lecture combinée (comme le relecteur du navigateur) : règles corrigées par le modèle quand il est très sûr.
+    import math
+    S = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'combinaison.json')))
+    lg = lambda p: math.log(max(p, 1e-9) / max(1 - p, 1e-9))
+    C = []
+    for l, (nies, att, pn, pa, w) in zip(lignes, R):
+        rn, ra = ens(l['mots_nies']), ens(l['mots_attendus']); n2, a2 = [], []
+        for k, m in enumerate(w):
+            if k not in pn: continue
+            if lg(pn[k]) > (S['n_oui'] if m.lower() in rn else S['n_non']): n2.append(m)
+            elif lg(pa[k]) > (S['a_oui'] if m.lower() in ra else S['a_non']): a2.append(m)
+        C.append((n2, a2, pn, pa, w))
+    R = C
     desaccords, stats = [], {'F': [0, 0], 'G': [0, 0], '?': [0, 0]}
     for l, (nies, att, pn, pa, w) in zip(lignes, R):
         o_n, o_a = ens(l['mots_nies']), ens(l['mots_attendus'])
