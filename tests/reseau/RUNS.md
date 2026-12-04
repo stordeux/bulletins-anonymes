@@ -32,3 +32,18 @@ donnée réelle n'est sortie du poste. Dossier de travail : `/beegfs/stordeux/co
 | Petit réseau élève de CamemBERT | 99,7 % | 92,9 % | 90,2 % | 84,9 % |
 
 Ce jeu de test a désormais servi : toute nouvelle mesure demandera un jeu neuf.
+
+## Deuxième jeu de test (tests/generateurs-test/test_avis.py, test_melange.py : 5 000 phrases), mesuré une fois
+
+Relecteur = CamemBERT ré-entraîné sur toutes les phrases étiquetées, y compris le 1er jeu de test (job 5028802, A100,
+5 min). Version compressée : ONNX, poids sur 8 bits, quantification par sortie (`relecteur/onnx_export.py`, 111 Mo).
+
+| Modèle | Négations : justes | Attentes : justes | Attentes : précision | Attentes : rappel |
+|---|---|---|---|---|
+| Règles de l'appli 1.5.1 | 99,8 % | 95,6 % | 98,2 % | 83,8 % |
+| Relecteur complet (PyTorch) | 99,7 % | 94,1 % | 97,5 % | 81,4 % |
+| Relecteur compressé (navigateur) | 99,6 % | 92,5 % | 99,0 % | 74,9 % |
+
+Sur ce 2e jeu, le relecteur fait moins bien que les règles : l'avantage mesuré sur le 1er jeu ne se généralise pas.
+La compression coûte environ 1,5 point sur les attentes. Dans le navigateur, lectures identiques au relecteur Python
+pour 854 phrases réelles sur 869 (98,3 %).

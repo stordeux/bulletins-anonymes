@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob: file:; worker-src blob:; style-src 'unsafe-inline'; img-src data:; connect-src blob: data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relecteur — Bulletins anonymes</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:72rem;margin:auto;padding:1rem 1.2rem;color:#222;background:#fff}
+header{background:#24435f;color:#fff;margin:-1rem -1.2rem 1rem;padding:1rem 1.2rem}header h1{margin:0;font-size:1.5rem}
+.pastilles span{display:inline-block;background:#ffffff22;border-radius:1rem;padding:.1rem .7rem;margin:.3rem .3rem 0 0;font-size:.85rem}
+.depot{border:2px dashed #7a95b0;border-radius:8px;padding:2rem;text-align:center;background:#f6f9fc}
+.depot.survol{background:#e3eef9}button,.bouton{font:inherit;padding:.4rem 1rem;border-radius:4px;border:1px solid #24435f;background:#24435f;color:#fff;cursor:pointer}
+table{border-collapse:collapse;width:100%;margin:.5rem 0 1.5rem}td,th{border-bottom:1px solid #ddd;padding:.35rem .5rem;vertical-align:top;text-align:left}
+th{background:#f0f3f6}mark.n{background:#ffcdd2}mark.a{background:#bbdefb}.att{color:#1565c0}.aide{background:#f3f6fa;padding:.6rem 1rem;border-left:4px solid #3a6ea5}
+.jauge{height:10px;background:#e0e6ec;border-radius:5px;overflow:hidden}.jauge div{height:100%;background:#3a6ea5;width:0}
+.petit{color:#666;font-size:.85rem}.alerte{background:#fff3e0;border-left:4px solid #ef6c00;padding:.5rem 1rem}
+footer{color:#666;font-size:.8rem;border-top:1px solid #ddd;margin-top:2rem;padding-top:.5rem}
+</style></head><body>
+<header><h1>Relecteur</h1><div>Un modèle de langue relit la lecture des négations et des attentes faite par l'appli « Bulletins anonymes ».</div>
+<div class="pastilles"><span>🔒 Tout reste sur cet ordinateur</span><span>📴 Aucune connexion réseau</span><span>🤖 Modèle de langue (CamemBERT ré-entraîné)</span></div></header>
+
+<div class="aide"><p><b>À quoi sert le relecteur ?</b> L'appli compte avec des <b>règles fixes</b> (sans IA). Le relecteur, un modèle de langue
+qui connaît le français, relit les mêmes phrases et montre <b>où il n'est pas d'accord</b> avec l'appli, et <b>si cela change les écarts
+filles − garçons</b> de vos familles de mots. C'est à vous de trancher : les chiffres de l'appli ne changent pas.</p>
+<p><b>Comment faire :</b> dans l'appli, cliquez sur « Exporter » pour obtenir l'archive <code>bulletins-pseudonymises-….zip</code>, puis déposez-la ci-dessous.</p></div>
+
+<p id="etatModele" class="petit">Chargement du modèle…</p>
+<div class="depot" id="depot"><p><b>Déposez ici l'archive exportée par l'appli</b> (.zip)</p>
+<label class="bouton">ou choisissez le fichier…<input type="file" id="fichier" accept=".zip,.csv" hidden></label></div>
+<div id="progression" hidden><p id="texteProgression"></p><div class="jauge"><div id="jauge"></div></div></div>
+<div id="resultat"></div>
+<footer>Relecteur — Bulletins anonymes @VERSION@ — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt).
+Modèle : CamemBERT-base (Inria ALMAnaCH, licence MIT), ré-entraîné sur des phrases fictives. Moteur : ONNX Runtime Web (Microsoft, licence MIT).
+Mesures sur des phrases fictives jamais vues : 1er jeu (primaire-collège, lycée pro) négations 100 %, attentes 97,8 % (règles : 99,8 % et 94,4 %) ; 2e jeu (vie scolaire, appréciations réalistes) négations 99,7 %, attentes 94,1 % (règles : 99,8 % et 95,6 %). Il peut se tromper aussi.</footer>
+
+<script>/* outils/node_modules/onnxruntime-web/dist/ort.wasm.min.js */
+@ORT_JS@
+</script>
+<script>const ORT_GLUE = @ORT_GLUE@; const ORT_WASM_B64 = "@ORT_WASM@"; const VOCAB = @VOCAB@;</script>
+<script>
+@DECOUPEUR@
+</script>
+<script>const RELECTEUR_MODELE = [];</script>
+@MODELE_SCRIPTS@
+<script>
+@APP@
+</script>
+</body></html>

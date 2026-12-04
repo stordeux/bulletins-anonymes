@@ -156,8 +156,7 @@ mark.n{{background:#ffcdd2}}mark.a{{background:#bbdefb}}.att{{color:#1565c0}}.ai
 qui a tourné sur ce poste sans rien envoyer) a relu les mêmes phrases. Voici les phrases où ils ne sont pas d'accord :
 c'est à vous de trancher. Les chiffres de l'appli ne changent pas.</p>
 <p>En <mark class="n">rouge</mark>, un mot lu comme <b>nié</b> ; en <mark class="a">bleu</mark>, un mot lu comme <b>attendu</b> (un reproche),
-par l'un ou par l'autre. Mesure du relecteur sur 5 000 phrases fictives jamais vues : négations 100 %, attentes 97,8 % de phrases
-justes (règles de l'appli : 99,8 % et 94,4 %). Il peut se tromper aussi.</p></div>
+par l'un ou par l'autre. Mesures sur des phrases fictives jamais vues : 1er jeu (primaire-collège, lycée pro) négations 100 %, attentes 97,8 % (règles : 99,8 % et 94,4 %) ; 2e jeu (vie scolaire, appréciations réalistes) négations 99,7 %, attentes 94,1 % (règles : 99,8 % et 95,6 %). Il peut se tromper aussi.</p></div>
 <p><b>{len(lignes)}</b> phrases relues ; <b>{len(desaccords)}</b> désaccords ({pc(len(lignes), len(desaccords))}).
 Filles : {stats['F'][1]} sur {stats['F'][0]} phrases ({pc(*stats['F'])}) ; garçons : {stats['G'][1]} sur {stats['G'][0]} ({pc(*stats['G'])}).</p>
 {tableau_fam}<h2>Phrases en désaccord</h2><table><tr><th>Élève</th><th>Matière</th><th>Phrase</th><th>Appli (règles)</th><th>Relecteur</th></tr>{lignes_html}</table>

@@ -5,12 +5,24 @@ L'appli **Bulletins anonymes** reste **sans IA** : elle compte avec des règles 
 (CamemBERT, Inria ALMAnaCH, licence MIT), ré-entraîné sur des phrases fictives, relit les phrases d'appréciation et
 **liste celles où il n'est pas d'accord avec l'appli**. Une personne tranche ; les chiffres de l'appli ne changent pas.
 
-Mesure (essai du 2026-12-04, 5 000 phrases fictives jamais vues, `tests/reseau/RUNS.md`) :
+Mesures sur des phrases fictives jamais vues (phrases justes ; détail dans `tests/reseau/RUNS.md`) :
 
 | | Négations | Attentes (reproches) |
 |---|---|---|
-| Règles de l'appli | 99,8 % | 94,4 % |
-| Relecteur | 100 % | 97,8 % |
+| 1er jeu de test (primaire-collège, lycée pro) : règles de l'appli | 99,8 % | 94,4 % |
+| 1er jeu de test : CamemBERT ré-entraîné (sans ce jeu) | 100 % | 97,8 % |
+| 2e jeu de test (vie scolaire, appréciations réalistes) : règles de l'appli | 99,8 % | 95,6 % |
+| 2e jeu de test : relecteur (entraîné sur toutes les phrases, y compris le 1er jeu) | 99,7 % | 94,1 % |
+| 2e jeu de test : relecteur compressé, dans le navigateur | 99,6 % | 92,5 % |
+
+Le relecteur n'est donc **pas meilleur que les règles en général** : il l'est sur certains styles et pas sur d'autres.
+Il sert à repérer les phrases où les deux lectures divergent, pour qu'une personne tranche.
+
+## Relecteur dans le navigateur (essai)
+`node outils/construire-relecteur.js` produit `dist/relecteur/relecteur.html` et `dist/relecteur/relecteur-modele/`
+(modèle ONNX compressé sur 8 bits, 111 Mo, en morceaux) : la page s'ouvre en double-clic, hors ligne, sans Python
+(ONNX Runtime Web 1.31.1, licence MIT). Modèle chargé en 1 à 2 s ; environ 50 à 80 ms par phrase sur un portable.
+Testée sous Chrome, Edge et Firefox (`tests/relecteur-navigateur.js`).
 
 ## Installation (une fois, environ 1 Go)
 1. Python 3.12 ou plus récent.

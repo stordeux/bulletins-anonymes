@@ -11,3 +11,5 @@ tests/genere-test/
 __pycache__/
 relecteur/venv/
 relecteur/modele/
+tests/genere-test2/
+relecteur/onnx/
