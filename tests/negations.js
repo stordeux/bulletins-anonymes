@@ -215,7 +215,10 @@ if (args.includes('--seuil') && echec) { console.log('ÉCHEC : une catégorie ex
 
 // ------------------------------------------------------------------ jeu indépendant (écrit sans voir le code)
 const fs = require('fs'), path = require('path');
-for (const fInd of fs.readdirSync(__dirname).filter(n => /^negations-independantes.*\.json$/.test(n)).map(n => path.join(__dirname, n))) {
+const dGen = path.join(__dirname, 'genere');          // phrases produites par tests/generateurs/*.py (non versionnées)
+const jeux = [...fs.readdirSync(__dirname).filter(n => /^negations-independantes.*\.json$/.test(n)).map(n => path.join(__dirname, n)),
+  ...(fs.existsSync(dGen) ? fs.readdirSync(dGen).filter(n => n.endsWith('.json')).map(n => path.join(dGen, n)) : [])];
+for (const fInd of jeux) {
   const J = JSON.parse(fs.readFileSync(fInd, 'utf8'));
   const parCat = {};
   for (const x of J) (parCat[x.cat] = parCat[x.cat] || []).push(x);
@@ -231,7 +234,7 @@ for (const fInd of fs.readdirSync(__dirname).filter(n => /^negations-independant
     }
     console.log(c.padEnd(48) + String(L.length).padStart(7) + pc(ok / L.length).padStart(9) +
       (vp + fp ? pc(vp / (vp + fp)) : '      —').padStart(12) + (vp + fn ? pc(vp / (vp + fn)) : '      —').padStart(9));
-    if (details && (details === 'tout' || details === 'indep' || c.includes(details))) console.log(rates.join('\n'));
+    if (details && (details === 'tout' || details === 'indep' || c.includes(details))) console.log(rates.slice(0, +(process.env.MAX || 12)).join('\n'));
     T.vp += vp; T.fp += fp; T.fn += fn; T.ok += ok;
   }
   console.log(`${'TOTAL jeu indépendant'.padEnd(48)}${String(J.length).padStart(7)}${pc(T.ok / J.length).padStart(9)}${pc(T.vp / (T.vp + T.fp)).padStart(12)}${pc(T.vp / (T.vp + T.fn)).padStart(9)}`);

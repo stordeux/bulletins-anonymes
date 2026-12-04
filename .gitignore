@@ -6,3 +6,4 @@ outils/package-lock.json
 TABLE-CORRESPONDANCE*
 SORTIES/
 dist/
+tests/genere/
