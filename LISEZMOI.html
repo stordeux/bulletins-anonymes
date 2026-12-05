@@ -19,17 +19,23 @@ li { margin: .25rem 0; }
 <h1>Bulletins anonymes</h1>
 <p class="chapeau">Analyser des bulletins scolaires Pronote sans les noms des élèves ni des professeurs, pour repérer d'éventuels biais (notamment entre filles et garçons) et aider les équipes pédagogiques à faire évoluer leurs pratiques.</p>
 
-<div class="encadre"><strong>En bref :</strong> on ouvre <code>bulletins.html</code> d'un double-clic, on y glisse les PDF, on vérifie les codes, on lit les analyses, on télécharge un rapport et des tableaux sans aucun nom. Rien à installer, rien n'est envoyé sur Internet, aucune intelligence artificielle.</div>
+<div class="encadre"><strong>En bref :</strong> on télécharge l'archive, on l'extrait, on ouvre <code>bulletins.html</code> d'un double-clic (ou par le raccourci après <code>installer.cmd</code>), on y glisse les PDF, on vérifie les codes, on lit les analyses, on télécharge un rapport et des tableaux sans aucun nom. Rien d'obligatoire à installer, rien n'est envoyé sur Internet, aucune intelligence artificielle.</div>
 
 <h2>Installation</h2>
-<p><strong>Avec l'installeur (sans droits administrateur)</strong> :</p>
+<p>Pas de compte, pas de droits administrateur, pas besoin d'Internet pour s'en servir. Un seul fichier à télécharger (environ 3 Mo), toujours la dernière version : <code>https://github.com/stordeux/bulletins-anonymes/releases/latest/download/BulletinsAnonymes.zip</code></p>
+<p><strong>Windows, avec l'installeur (recommandé)</strong> :</p>
 <ol>
-  <li>Téléchargez <code>BulletinsAnonymes.zip</code> : https://github.com/stordeux/bulletins-anonymes/releases/latest/download/BulletinsAnonymes.zip</li>
-  <li>Faites un clic droit sur l'archive, puis « Extraire tout ».</li>
-  <li>Double-cliquez sur <code>installer.cmd</code>. Windows peut afficher « Windows a protégé votre ordinateur » : cliquez sur « Informations complémentaires », puis « Exécuter quand même ».</li>
+  <li>Téléchargez <code>BulletinsAnonymes.zip</code> : il arrive dans le dossier <strong>Téléchargements</strong>.</li>
+  <li>Faites un clic droit sur l'archive, puis « Extraire tout… » et « Extraire ». Il faut extraire : lancé depuis l'intérieur du .zip, l'installeur ne trouve pas l'appli.</li>
+  <li>Dans le dossier extrait, double-cliquez sur <code>installer.cmd</code>. Windows peut afficher « Windows a protégé votre ordinateur » : cliquez sur « Informations complémentaires », puis « Exécuter quand même ».</li>
+  <li>Une fenêtre noire indique où l'appli est copiée, puis l'appli s'ouvre dans le navigateur. Appuyez sur une touche pour fermer la fenêtre noire.</li>
+  <li>Ensuite, ouvrez l'appli par le raccourci « Bulletins anonymes » du Bureau ou du menu Démarrer.</li>
 </ol>
-<p>L'appli est copiée dans le profil de l'utilisateur (<code>%LOCALAPPDATA%\Programs\BulletinsAnonymes</code>), avec un raccourci « Bulletins anonymes » sur le Bureau et dans le menu Démarrer. Pour l'enlever, lancez <code>desinstaller.cmd</code> dans ce même dossier.</p>
-<p><strong>Sans installation</strong> : copiez seulement le fichier <code>bulletins.html</code> (environ 1,7 Mo) sur l'ordinateur, une clé USB ou un dossier partagé, puis ouvrez-le avec un navigateur récent (Firefox, Chrome, Edge). Il fonctionne sans connexion Internet.</p>
+<p>L'appli est copiée dans le profil de l'utilisateur (<code>%LOCALAPPDATA%\Programs\BulletinsAnonymes</code>), rien ailleurs. L'archive et le dossier extrait peuvent ensuite être supprimés.</p>
+<p><strong>Ordinateur d'établissement qui bloque l'installeur</strong> (message « bloqué par votre administrateur », ou rien ne se passe) : ce n'est pas grave, utilisez l'appli sans installation.</p>
+<p><strong>Sans installation (Windows, Mac, Linux, clé USB)</strong> : copiez seulement le fichier <code>bulletins.html</code> de l'archive extraite (environ 2,7 Mo, c'est toute l'appli) sur l'ordinateur, une clé USB ou un dossier partagé, puis ouvrez-le d'un double-clic. Navigateurs testés : Firefox, Chrome, Edge. Safari (Mac) n'est pas testé : clic droit, « Ouvrir avec », puis Firefox ou Chrome.</p>
+<p><strong>Mettre à jour</strong> : téléchargez la nouvelle archive et relancez <code>installer.cmd</code>, qui remplace l'ancienne version (ou remplacez simplement <code>bulletins.html</code>). Le numéro de version est écrit en bas de la page. L'appli ne garde rien entre deux ouvertures : rien n'est perdu ; seules les tables de correspondance téléchargées (.json) sont à conserver de votre côté.</p>
+<p><strong>Désinstaller</strong> : lancez <code>desinstaller.cmd</code> dans <code>%LOCALAPPDATA%\Programs\BulletinsAnonymes</code> (collez ce chemin dans la barre d'adresse de l'Explorateur). Sans installation : supprimez <code>bulletins.html</code>.</p>
 
 <h2>Mode d'emploi</h2>
 <ol>
