@@ -251,6 +251,10 @@ async function piloteWebkit() {
     verifier('8e. T2 (classe collée à l\'effectif, année sans libellé) : classe et année lues', entete2.lignes.length === 24 && entete2.lignes.every(x => x === '2NDE 3|2025-2026') && !entete2.alerte, [...new Set(entete2.lignes)].join(', ') + (entete2.alerte ? ' ; alerte affichée' : ''));
     verifier('8d. Décisions de l\'étape 3 reprises (pas de nouveau mot suspect)', await p.eval("return /Plus aucun mot suspect/.test(document.querySelector('#suspects').innerText)"));
 
+    // 8f. « À propos » en bas de page : installation expliquée, version affichée
+    const aPropos = await p.eval("const d = document.querySelector('footer details#a-propos'); if (!d) return null; d.open = true; const v = document.querySelector('meta[name=\"version\"]').content; return { visible: d.querySelector('ol').offsetHeight > 0, texte: d.textContent, v }");
+    verifier('8f. « À propos » en bas de page : installer.cmd, Extraire tout, sans installation, mise à jour, version', !!aPropos && aPropos.visible && ['installer.cmd', 'Extraire tout', 'Sans installation', 'Mettre à jour', 'desinstaller.cmd', 'BulletinsAnonymes.zip', aPropos.v].every(m => aPropos.texte.includes(m)), aPropos ? 'version ' + aPropos.v : 'absent');
+
     // 10. signalement d'un problème : rapport et e-mail préparé, sans aucun nom
     await p.eval("document.querySelector('footer .signaler').click(); return 1"); await pause(400);
     await p.eval("const t = document.querySelector('#sig-texte'); t.value = 'Le bulletin de Zoé ÉLIE (fichier ÉLIE Zoé-Trimestre 2-2NDE3-N.pdf) est mal lu, prof Mme LÉVÊQUE'; t.dispatchEvent(new Event('input', { bubbles: true })); return 1");

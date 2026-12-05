@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Interdit toute connexion réseau : la page ne peut rien envoyer ni rien charger. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<meta name="version" content="1.6.0">
+<meta name="version" content="1.6.1">
 <title>Bulletins anonymes</title>
 <style id="css-rapport">
 :root { --encre: #1f2328; --doux: #57606a; --fond: #ffffff; --carte: #f6f8fa; --bord: #d0d7de; --accent: #1a5fb4;
@@ -76,6 +76,7 @@ button.prov.mot-freq { font-size: inherit; padding: 0 .2rem; margin: 0; }
 .panneau-prov td.lecture { max-width: 22rem; }
 article.bulletin.surligne { outline: 3px solid var(--alerte-bord); }
 footer { color: var(--doux); font-size: .85rem; border-top: 1px solid var(--bord); padding-top: 1rem; margin-top: 2rem; }
+footer details { margin: .5rem 0; } footer details summary { cursor: pointer; font-weight: 600; } footer details ol { padding-left: 1.4rem; }
 </style>
 </head>
 <body>
@@ -152,7 +153,23 @@ footer { color: var(--doux); font-size: .85rem; border-top: 1px solid var(--bord
 
 <footer>
   <p><button id="vider">Tout effacer</button> — ou fermez simplement l'onglet : rien n'est enregistré. <button class="signaler">Signaler un problème</button></p>
-  <p>Bulletins anonymes 1.6.0 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Dictionnaire : extrait de Lexique 3.83 (B. New, C. Pallier et al., lexique.org), licence CC BY-SA 4.0. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
+  <details id="a-propos">
+    <summary>À propos : installer, mettre à jour, désinstaller</summary>
+    <p>Bulletins anonymes, version <strong>1.6.1</strong>. Pas de compte, pas de droits administrateur, pas besoin d'Internet pour s'en servir. Un seul fichier à télécharger (environ 3 Mo), toujours la dernière version : <code>https://github.com/stordeux/bulletins-anonymes/releases/latest/download/BulletinsAnonymes.zip</code></p>
+    <p><strong>Windows, avec l'installeur (recommandé)</strong></p>
+    <ol>
+      <li>L'archive <code>BulletinsAnonymes.zip</code> arrive dans le dossier <strong>Téléchargements</strong>.</li>
+      <li>Clic droit sur l'archive, puis « Extraire tout… » et « Extraire ». Il faut extraire : lancé depuis l'intérieur du .zip, l'installeur ne trouve pas l'appli.</li>
+      <li>Dans le dossier extrait, double-clic sur <code>installer.cmd</code>. Si Windows affiche « Windows a protégé votre ordinateur » : « Informations complémentaires », puis « Exécuter quand même ».</li>
+      <li>Une fenêtre noire indique où l'appli est copiée, puis l'appli s'ouvre. Appuyez sur une touche pour fermer la fenêtre noire.</li>
+      <li>Ensuite, ouvrez l'appli par le raccourci « Bulletins anonymes » du Bureau ou du menu Démarrer.</li>
+    </ol>
+    <p>L'appli est copiée dans <code>%LOCALAPPDATA%\Programs\BulletinsAnonymes</code> (profil de l'utilisateur, rien ailleurs). <strong>Ordinateur d'établissement qui bloque l'installeur</strong> (« bloqué par votre administrateur », ou rien ne se passe) : utilisez l'appli sans installation.</p>
+    <p><strong>Sans installation (Windows, Mac, Linux, clé USB)</strong> : le fichier <code>bulletins.html</code> de l'archive extraite (environ 2,7 Mo) est toute l'appli ; copiez-le où vous voulez et ouvrez-le d'un double-clic. Navigateurs testés : Firefox, Chrome, Edge. Safari (Mac) n'est pas testé : clic droit, « Ouvrir avec », puis Firefox ou Chrome.</p>
+    <p><strong>Mettre à jour</strong> : téléchargez la nouvelle archive et relancez <code>installer.cmd</code>, qui remplace l'ancienne version (ou remplacez simplement <code>bulletins.html</code>). L'appli ne garde rien entre deux ouvertures : rien n'est perdu ; seules les tables de correspondance téléchargées (.json) sont à conserver de votre côté.</p>
+    <p><strong>Désinstaller</strong> : lancez <code>desinstaller.cmd</code> dans <code>%LOCALAPPDATA%\Programs\BulletinsAnonymes</code> (collez ce chemin dans la barre d'adresse de l'Explorateur). Sans installation : supprimez <code>bulletins.html</code>.</p>
+  </details>
+  <p>Bulletins anonymes 1.6.1 — © 2026 Sébastien Tordeux, tous droits réservés ; utilisation gratuite autorisée (voir LICENCE.txt). Fonctionne hors ligne, dans le navigateur. Lecture des PDF : pdf.js (Mozilla, licence Apache 2.0). Prénoms : fichier public de l'INSEE. Dictionnaire : extrait de Lexique 3.83 (B. New, C. Pallier et al., lexique.org), licence CC BY-SA 4.0. Voir la notice <code>LISEZMOI.html</code> pour le cadre RGPD.</p>
 </footer>
 </main>
 

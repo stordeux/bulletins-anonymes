@@ -59,7 +59,7 @@ L'appli est copiée dans `%LOCALAPPDATA%\Programs\BulletinsAnonymes` (le profil 
 
 Pour retraiter plus tard d'autres bulletins avec les mêmes codes, téléchargez la **table de correspondance** (confidentielle) et rechargez-la à l'étape 1.
 
-Le mode d'emploi détaillé est dans `LISEZMOI.html`.
+Le mode d'emploi détaillé est dans `LISEZMOI.html`. Les explications d'installation sont aussi dans l'appli, en bas de la page : « À propos ».
 
 ## Relecteur facultatif (modèle de langue, données gardées en local)
 
@@ -104,7 +104,7 @@ Utilisez le bouton **« Signaler un problème »** en bas de la page. Il prépar
 
 ## Validation
 
-Le parcours utilisateur complet (35 vérifications) est testé sur une classe fictive de 24 élèves, avec des noms accentués et deux mises en page Pronote :
+Le parcours utilisateur complet (36 vérifications) est testé sur une classe fictive de 24 élèves, avec des noms accentués et deux mises en page Pronote :
 
 | Système | Navigateurs |
 |---|---|
