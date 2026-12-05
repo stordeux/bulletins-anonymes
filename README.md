@@ -1,6 +1,30 @@
 # Bulletins anonymes
 
-Analyse de bulletins scolaires **Pronote** après pseudonymisation (élèves → E1, E2… ; professeurs → P1, P2…), pour repérer d'éventuels biais, notamment entre filles et garçons, et aider les équipes pédagogiques à faire évoluer leurs pratiques.
+Outil de **pseudonymisation de bulletins scolaires** Pronote (élèves → E1, E2… ; professeurs → P1, P2…), pour permettre le **traitement statistique des notes et des appréciations**.
+
+Le logiciel **repère les différences entre filles et garçons sans proposer d'interprétation** : expliquer un écart, et décider s'il traduit un biais, reste profondément de l'ordre de l'humain et de la discussion en équipe.
+
+Il permet toutefois d'observer, ou de ne pas observer, dans ses propres bulletins, des biais décrits par la recherche :
+
+**Notes**
+- Lavy, V. (2008). Do gender stereotypes reduce girls' or boys' human capital outcomes? Evidence from a natural experiment. *Journal of Public Economics*, 92(10-11), 2083-2105. Les notes des professeurs, comparées à des examens anonymes, défavorisent les garçons.
+- Terrier, C. (2020). Boys lag behind: How teachers' gender biases affect student achievement. *Economics of Education Review*, 77, 101981. Même constat sur des collèges français.
+- Breda, T., & Ly, S. T. (2015). Professors in core science fields are not always biased against women: Evidence from France. *American Economic Journal: Applied Economics*, 7(4), 53-75. Le sens du biais dépend de la discipline.
+- Falch, T., & Naper, L. R. (2013). Educational evaluation schemes and gender gaps in student achievement. *Economics of Education Review*, 36, 12-25.
+- Cornwell, C., Mustard, D. B., & Van Parys, J. (2013). Noncognitive skills and the gender disparities in test scores and teacher assessments: Evidence from primary school. *Journal of Human Resources*, 48(1), 236-264. Le comportement en classe pèse dans la note.
+
+**Vocabulaire : effort contre talent, « brillant » contre « sérieuse »** (familles de mots de l'appli)
+- Leslie, S.-J., Cimpian, A., Meyer, M., & Freeland, E. (2015). Expectations of brilliance underlie gender distributions across academic disciplines. *Science*, 347(6219), 262-265.
+- Bian, L., Leslie, S.-J., & Cimpian, A. (2017). Gender stereotypes about intellectual ability emerge early and influence children's interests. *Science*, 355(6323), 389-391.
+- Madera, J. M., Hebl, M. R., & Martin, R. C. (2009). Gender and letters of recommendation for academia: Agentic and communal differences. *Journal of Applied Psychology*, 94(6), 1591-1599.
+- Schmader, T., Whitehead, J., & Wysocki, V. H. (2007). A linguistic comparison of letters of recommendation for male and female chemistry and biochemistry job applicants. *Sex Roles*, 57, 509-514.
+
+**Travaux français sur l'école et le jugement scolaire**
+- Baudelot, C., & Establet, R. (1992). *Allez les filles !* Seuil.
+- Duru-Bellat, M. (1990). *L'école des filles : quelle formation pour quels rôles sociaux ?* L'Harmattan.
+- Mosconi, N. (1989). *La mixité dans l'enseignement secondaire : un faux-semblant ?* PUF.
+- Merle, P. (1996). *L'évaluation des élèves. Enquête sur le jugement professoral.* PUF.
+- DEPP, *Filles et garçons sur le chemin de l'égalité, de l'école à l'enseignement supérieur*, ministère de l'Éducation nationale (publication annuelle).
 
 - **Aucune IA** : la lecture des PDF repose sur des règles fixes, les analyses sur des statistiques classiques. Le résultat est vérifiable et reproductible.
 - **Aucune donnée ne quitte l'ordinateur** : tout se passe dans le navigateur, et la page interdit techniquement toute connexion réseau (règle de sécurité « Content-Security-Policy »).
