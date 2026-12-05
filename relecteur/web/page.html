@@ -13,10 +13,15 @@ table{border-collapse:collapse;width:100%;margin:.5rem 0 1.5rem}td,th{border-bot
 th{background:#f0f3f6}mark.n{background:#ffcdd2}mark.a{background:#bbdefb}.att{color:#1565c0}.aide{background:#f3f6fa;padding:.6rem 1rem;border-left:4px solid #3a6ea5}
 .jauge{height:10px;background:#e0e6ec;border-radius:5px;overflow:hidden}.jauge div{height:100%;background:#3a6ea5;width:0}
 .petit{color:#666;font-size:.85rem}.alerte{background:#fff3e0;border-left:4px solid #ef6c00;padding:.5rem 1rem}
+.local{background:#e8f5e9;border-left:6px solid #2e7d32;padding:.6rem 1rem;margin-bottom:1rem}
 footer{color:#666;font-size:.8rem;border-top:1px solid #ddd;margin-top:2rem;padding-top:.5rem}
 </style></head><body>
 <header><h1>Relecteur</h1><div>Un modèle de langue relit la lecture des négations et des attentes faite par l'appli « Bulletins anonymes ».</div>
 <div class="pastilles"><span>🔒 Tout reste sur cet ordinateur</span><span>📴 Aucune connexion réseau</span><span>🤖 Modèle de langue (CamemBERT ré-entraîné)</span></div></header>
+
+<div class="local"><b>🔒 Vos données restent sur cet ordinateur.</b> Le modèle de langue est dans les fichiers installés et tourne dans ce navigateur, sur ce poste.
+La page interdit toute connexion réseau : aucune phrase, aucun fichier n'est envoyé sur Internet (elle fonctionne Wi-Fi coupé), et rien n'est conservé à la fermeture.
+Ce n'est pas une IA en ligne.</div>
 
 <div class="aide"><p><b>À quoi sert le relecteur ?</b> L'appli compte avec des <b>règles fixes</b> (sans IA). Le relecteur relit les mêmes phrases en combinant ces règles
 et un modèle de langue qui connaît le français, et montre <b>où sa lecture diffère</b> de celle de l'appli, et <b>si cela change les écarts

@@ -43,7 +43,7 @@ const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
     if (f.endsWith('.zip')) t1 = t1.split(pageBrute.toString('utf8')).join(SANS_PDFJS(pageBrute.toString('utf8')));
     // + relecteur : vocabulaire public de CamemBERT (vocab.json, « const VOCAB = ») et lignes base64 (modèle,
     //   WebAssembly), où des suites de lettres peuvent ressembler à un nom.
-    t1 = SANS_PDFJS(t1).split('\n').filter(l => !/(PRENOMS_INSEE|LEXIQUE_FR) = "|^\{"pieces":|const VOCAB = \{"pieces"|^RELECTEUR_MODELE\.push\(|ORT_WASM_B64 = "/.test(l)).join('\n');
+    t1 = SANS_PDFJS(t1).split('\n').filter(l => !/(PRENOMS_INSEE|LEXIQUE_FR) = "|^\{"pieces":|const VOCAB = \{"pieces"|RELECTEUR_MODELE\.push\("|ORT_WASM_B64 = "/.test(l)).join('\n');
     const t = norm(t1).split(AUTEUR).join('').split(AUTEUR.replace(/ /g, '.') + '@').join('@');  // et son adresse prenom.nom@
     for (const w of noms) if (new RegExp(`(?<![A-Z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Z0-9])`).test(t)) { trouves++; console.log(`NOM TROUVÉ : ${w} dans ${path.relative(racine, f)}`); }
   }

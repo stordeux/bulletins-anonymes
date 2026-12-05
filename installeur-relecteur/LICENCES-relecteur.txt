@@ -1,0 +1,29 @@
+Relecteur (Bulletins anonymes) — composants de tiers inclus
+===========================================================
+
+CamemBERT-base (modèle de langue du français), ré-entraîné sur des phrases fictives
+  Auteurs : L. Martin, B. Muller, P. J. Ortiz Suárez, Y. Dupont, L. Romary, É. de la Clergerie,
+  D. Seddah, B. Sagot (Inria ALMAnaCH), « CamemBERT: a Tasty French Language Model », ACL 2020.
+  Licence MIT : https://opensource.org/licenses/MIT
+  Source : https://huggingface.co/almanach/camembert-base
+  Le modèle ré-entraîné (fichiers relecteur-modele/*.js, ONNX compressé sur 8 bits) et son
+  vocabulaire sont diffusés sous la même licence MIT.
+
+ONNX Runtime Web 1.31.1 (exécution du modèle dans le navigateur, WebAssembly)
+  Copyright (c) Microsoft Corporation
+  Licence MIT : https://opensource.org/licenses/MIT
+  Source : https://github.com/microsoft/onnxruntime
+
+Texte de la licence MIT :
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+  associated documentation files (the "Software"), to deal in the Software without restriction,
+  including without limitation the rights to use, copy, modify, merge, publish, distribute,
+  sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+  The above copyright notice and this permission notice shall be included in all copies or
+  substantial portions of the Software.
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+  NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+  OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

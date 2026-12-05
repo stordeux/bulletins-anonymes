@@ -10,6 +10,12 @@ Analyse de bulletins scolaires **Pronote** après pseudonymisation (élèves →
 
 **Dernière version :** https://github.com/stordeux/bulletins-anonymes/releases/latest/download/BulletinsAnonymes.zip
 
+### Relecteur facultatif (modèle de langue, données gardées en local)
+
+L'appli reste sans IA. Un **relecteur séparé et facultatif** relit la lecture des négations et des attentes avec un modèle de langue du français (CamemBERT ré-entraîné sur des phrases fictives) combiné aux règles de l'appli, et montre où les deux lectures diffèrent. **Il garde les données en local** : le modèle est dans les fichiers téléchargés et tourne dans le navigateur, sur le poste, hors ligne ; la page interdit toute connexion réseau, comme l'appli. Ce n'est pas une IA en ligne.
+
+**Relecteur (environ 170 Mo) :** https://github.com/stordeux/bulletins-anonymes/releases/latest/download/BulletinsAnonymes-Relecteur.zip — extraire, puis `installer.cmd` ; notice `LISEZMOI-relecteur.html`.
+
 ## Installer
 
 ### Windows, sans droits administrateur
@@ -48,7 +54,7 @@ Le mode d'emploi détaillé est dans `LISEZMOI.html`.
 
 ## Données personnelles (RGPD)
 
-- Traitement 100 % local ; rien n'est conservé à la fermeture de l'onglet.
+- Traitement 100 % local ; rien n'est conservé à la fermeture de l'onglet. Le relecteur facultatif aussi : son modèle de langue tourne sur le poste, hors ligne.
 - Minimisation : ne sont pas repris la date de naissance, l'INE, l'adresse de l'établissement et les signatures.
 - **Pseudonymisation, pas anonymisation** : les fichiers exportés restent des données personnelles. Diffusez-les seulement aux personnes concernées, et informez le DPO avant un usage en établissement.
 - Un écart entre filles et garçons n'est pas à lui seul une preuve de discrimination : c'est un point de départ pour la discussion en équipe.
@@ -78,6 +84,7 @@ Windows 10 et Mac (Safari) n'ont pas encore été testés.
 | `src/lexique.js` | extrait de Lexique 3.83 (CC BY-SA 4.0) : nature, forme de base ; produit par `python3 -I outils/lexique.py Lexique383.tsv` (source : http://www.lexique.org/databases/Lexique383/Lexique383.tsv, sha256 637ba37a767a66679c48371d673ece50cbf541b49a4e40e598963d4f3fbce52b) |
 | `outils/` | `construire.js` (page unique), `paquet.js` (archive), `verifier-noms.js` (contrôle avant push) |
 | `installeur/` | `installer.cmd`, `desinstaller.cmd`, licences des tiers |
+| `installeur-relecteur/` | installeur, désinstalleur et licences du relecteur ; `outils/construire-relecteur.js` puis `outils/paquet-relecteur.js` produisent `dist/BulletinsAnonymes-Relecteur.zip` |
 | `relecteur/` | facultatif : un modèle de langue (CamemBERT ré-entraîné) relit hors ligne la lecture des négations et des attentes (`lectures.csv` de l'export) et liste les désaccords ; voir `relecteur/LISEZMOI.md` |
 | `tests/` | `unitaires.js`, `tester.js`, `navigateur.js`, `faux_bulletins.py`, `parcours.js`, `negations.js` (banc d'essai des négations : ~8 000 phrases par gabarits et 768 phrases écrites indépendamment, `negations-independantes*.json`, et 30 200 phrases de `generateurs/`) |
 
@@ -85,6 +92,7 @@ Windows 10 et Mac (Safari) n'ont pas encore été testés.
 cd outils && npm install && cd ..       # pdf.js 3.11.174
 node outils/construire.js               # produit bulletins.html
 node outils/paquet.js                   # produit dist/BulletinsAnonymes.zip
+node outils/construire-relecteur.js && node outils/paquet-relecteur.js   # dist/BulletinsAnonymes-Relecteur.zip (modèle relecteur/onnx/, local)
 node tests/unitaires.js
 for g in grammaire appreciations pieges style_libre conseils_classe attentes oral_ecrit comportement syntheses disciplines; do python -I tests/generateurs/gen_$g.py tests/genere/$g.json; done   # 30 200 phrases (facultatif)
 node tests/negations.js                 # précision et rappel du repérage des négations

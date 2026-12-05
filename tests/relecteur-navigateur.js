@@ -9,7 +9,8 @@ const travail = path.resolve(travail0 || path.join(require('os').tmpdir(), 'rele
 const EXE = process.env.NAV_EXE || {
   chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe', edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   firefox: 'C:/Program Files/Mozilla Firefox/firefox.exe' }[nav];
-const PAGE = require('url').pathToFileURL(path.resolve(__dirname, '..', 'dist', 'relecteur', 'relecteur.html')).href;
+// RELECTEUR_PAGE : autre relecteur.html à tester (par exemple la copie installée par installer.cmd)
+const PAGE = require('url').pathToFileURL(path.resolve(process.env.RELECTEUR_PAGE || path.join(__dirname, '..', 'dist', 'relecteur', 'relecteur.html'))).href;
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const res = []; const verifier = (nom, ok, d = '') => { res.push(ok); console.log(`${ok ? 'OK  ' : 'ÉCHEC'} ${nom}${d ? ' — ' + d : ''}`); };
 

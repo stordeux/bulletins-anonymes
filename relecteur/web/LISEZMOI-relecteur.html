@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relecteur — Bulletins anonymes — notice</title>
+<style>
+body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1f2328; background: #fff; }
+main { max-width: 820px; margin: 0 auto; padding: 2rem 1.2rem 4rem; }
+h1 { font-size: 1.8rem; margin-bottom: .2rem; } h2 { font-size: 1.3rem; margin-top: 2.2rem; border-bottom: 1px solid #d0d7de; padding-bottom: .2rem; }
+.chapeau { color: #57606a; font-size: 1.05rem; }
+.local { background: #e8f5e9; border-left: 6px solid #2e7d32; padding: .8rem 1rem; border-radius: 4px; font-size: 1.05rem; }
+.encadre { background: #f6f8fa; border-left: 4px solid #1a5fb4; padding: .6rem 1rem; border-radius: 4px; }
+.attention { background: #fff4e5; border-left: 4px solid #f0a030; padding: .6rem 1rem; border-radius: 4px; }
+table { border-collapse: collapse; } td, th { border-bottom: 1px solid #d0d7de; padding: .3rem .6rem; text-align: left; }
+code { background: #f6f8fa; padding: 0 .3rem; border-radius: 3px; }
+li { margin: .25rem 0; }
+</style>
+</head>
+<body><main>
+<h1>Relecteur</h1>
+<p class="chapeau">Outil <strong>facultatif</strong> de « Bulletins anonymes » : un modèle de langue (une IA) relit la façon dont l'appli a lu les négations et les attentes dans les appréciations, et montre les phrases où sa lecture diffère.</p>
+
+<div class="local"><strong>🔒 Vos données restent sur votre ordinateur.</strong> Le modèle de langue est <strong>dans les fichiers téléchargés</strong> et tourne <strong>dans votre navigateur, sur ce poste</strong>. Le relecteur n'envoie rien : la page interdit techniquement toute connexion réseau (règle de sécurité « Content-Security-Policy »), et elle fonctionne Wi-Fi coupé. Ce n'est <strong>pas</strong> une IA en ligne comme ChatGPT : aucune phrase, aucun fichier ne part sur Internet, et rien n'est conservé à la fermeture de l'onglet.</div>
+
+<h2>Pourquoi un relecteur ?</h2>
+<p>L'appli « Bulletins anonymes » reste <strong>sans IA</strong> : elle compte les mots avec des règles fixes. Ces règles se trompent parfois sur les tournures difficiles, par exemple « il manque encore de rigueur » (une négation) ou « j'attends davantage d'implication » (une attente, donc un reproche). Le relecteur relit les mêmes phrases en combinant les règles de l'appli et un modèle de langue qui connaît le français. Il montre :</p>
+<ul>
+  <li>le tableau de vos familles de mots par genre, selon l'appli et selon le relecteur, et <strong>de combien l'écart filles − garçons change</strong> ;</li>
+  <li>la liste des <strong>phrases où les deux lectures diffèrent</strong> (mots niés en rouge, mots attendus en bleu).</li>
+</ul>
+<p>C'est à vous de trancher : les chiffres de l'appli ne changent pas.</p>
+
+<h2>Installation (sans droits administrateur)</h2>
+<ol>
+  <li>Téléchargez <code>BulletinsAnonymes-Relecteur.zip</code> (environ 170 Mo) : https://github.com/stordeux/bulletins-anonymes/releases/latest/download/BulletinsAnonymes-Relecteur.zip</li>
+  <li>Faites un clic droit sur l'archive, puis « Extraire tout ».</li>
+  <li>Double-cliquez sur <code>installer.cmd</code>. Windows peut afficher « Windows a protégé votre ordinateur » : cliquez sur « Informations complémentaires », puis « Exécuter quand même ».</li>
+</ol>
+<p>Le relecteur est copié dans <code>%LOCALAPPDATA%\Programs\BulletinsAnonymes-Relecteur</code>, avec un raccourci « Relecteur (bulletins anonymes) » sur le Bureau et dans le menu Démarrer. Pour l'enlever : <code>desinstaller.cmd</code> dans ce même dossier.</p>
+<p><strong>Sans installation</strong> : ouvrez directement <code>relecteur.html</code> dans le dossier extrait. Le fichier <code>relecteur.html</code> doit rester à côté du dossier <code>relecteur-modele</code>.</p>
+
+<h2>Mode d'emploi</h2>
+<ol>
+  <li>Dans l'appli « Bulletins anonymes » (version 1.5.1 ou plus), cliquez sur « Exporter » : vous obtenez l'archive <code>bulletins-pseudonymises-….zip</code>, <strong>sans aucun nom</strong>.</li>
+  <li>Ouvrez le relecteur et attendez « Modèle prêt » (quelques secondes).</li>
+  <li>Déposez l'archive dans le cadre. Comptez environ une minute pour 900 phrases sur un portable.</li>
+</ol>
+<p>Le relecteur ne lit que l'archive exportée et déjà pseudonymisée. Il n'a besoin ni des bulletins PDF ni de la table de correspondance.</p>
+
+<h2>Ce qu'il vaut</h2>
+<p>Mesures sur 5 000 phrases fictives jamais vues pendant la mise au point, chacune mesurée une seule fois (proportion de phrases lues entièrement juste) :</p>
+<table>
+<tr><th></th><th>Attentes (reproches)</th><th>Négations</th></tr>
+<tr><td>Règles de l'appli seules</td><td>92,0 %</td><td>97,9 %</td></tr>
+<tr><td>Modèle de langue seul</td><td>94,2 %</td><td>99,7 %</td></tr>
+<tr><td><strong>Relecteur (règles + modèle)</strong></td><td><strong>96,8 %</strong></td><td>99,1 %</td></tr>
+</table>
+<div class="attention">Le relecteur peut se tromper aussi. Il sert à <strong>repérer</strong> les phrases à regarder, pas à remplacer votre jugement.</div>
+
+<h2>Cadre RGPD</h2>
+<ul>
+  <li><strong>Traitement local.</strong> Tout le calcul se fait dans le navigateur, sur ce poste ; aucune connexion réseau n'est possible depuis la page. Aucun fichier n'est écrit, rien n'est conservé à la fermeture.</li>
+  <li><strong>Données en entrée :</strong> seulement l'archive pseudonymisée exportée par l'appli. Les règles de l'appli s'appliquent : diffusion limitée, finalité d'amélioration collective des pratiques, information du chef d'établissement et du DPO.</li>
+  <li><strong>Le modèle n'apprend rien de vos bulletins :</strong> il a été entraîné une fois pour toutes sur des phrases fictives, avant d'être publié, et vos phrases ne le modifient pas.</li>
+</ul>
+
+<h2>Composants</h2>
+<p>Modèle : CamemBERT-base (Inria ALMAnaCH, licence MIT), ré-entraîné sur des phrases fictives d'appréciations, puis compressé sur 8 bits. Moteur : ONNX Runtime Web 1.31.1 (Microsoft, licence MIT). Voir <code>LICENCES-relecteur.txt</code>. Code source et mesures : https://github.com/stordeux/bulletins-anonymes (dossier <code>relecteur/</code>).</p>
+</main></body></html>
